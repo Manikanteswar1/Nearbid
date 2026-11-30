@@ -1,0 +1,634 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVE HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['CATERING', 'CLEANING', 'FOOD', 'RIDE', 'REPAIR', 'ERRANDS', 'TUTORING', 'CUSTOM'];
+    }
+
+    function isValidBountyStatus(status) {
+      return status in ['OPEN', 'ASSIGNED', 'COMPLETED', 'CANCELLED'];
+    }
+
+    function isValidBidStatus(status) {
+      return status in ['PENDING', 'ACCEPTED', 'REJECTED', 'WITHDRAWN'];
+    }
+
+    function isValidNotificationType(t) {
+      return t in ['NEW_BID', 'BID_ACCEPTED', 'BID_REJECTED', 'JOB_STARTED', 'TASK_COMPLETED', 'PAYMENT_UPDATE', 'NEW_MESSAGE', 'NEW_REVIEW'];
+    }
+
+    function isValidWorkPhase(phase) {
+      return phase in ['NOT_STARTED', 'IN_PROGRESS', 'FINISHED'];
+    }
+
+    function isValidPaymentMethod(m) {
+      return m in ['UPI', 'CASH', 'BANK_TRANSFER'];
+    }
+
+    function isValidPaymentStatus(s) {
+      return s in ['UNFUNDED', 'ESCROW_HELD', 'ADVANCE_PAID', 'RELEASED', 'CONFIRMED'];
+    }
+
+    function isValidOtp(code) {
+      return code is string && (code == '' || code.matches('^[0-9]{4}$'));
+    }
+
+    function isValidLat(lat) {
+      return (lat is float || lat is int) && lat >= -90.0 && lat <= 90.0;
+    }
+
+    function isValidLng(lng) {
+      return (lng is float || lng is int) && lng >= -180.0 && lng <= 180.0;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+               'userId', 'displayName', 'bio', 'skills', 'cityArea',
+               'trustScore', 'ratingSum', 'reviewCount', 'completedJobs',
+               'postedJobs', 'verifiedGoogle', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'userId', 'displayName', 'bio', 'skills', 'cityArea',
+               'trustScore', 'ratingSum', 'reviewCount', 'completedJobs',
+               'postedJobs', 'verifiedGoogle', 'lastReviewId', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             data.bio is string && data.bio.size() <= 240 &&
+             data.skills is list && data.skills.size() <= 8 &&
+             (data.skills.size() == 0 || (data.skills[0] is string && data.skills[0].size() <= 32)) &&
+             data.cityArea is string && data.cityArea.size() <= 80 &&
+             (data.trustScore is float || data.trustScore is int) && data.trustScore >= 0 && data.trustScore <= 100 &&
+             (data.ratingSum is float || data.ratingSum is int) && data.ratingSum >= 0 && data.ratingSum <= 500000 &&
+             data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 100000 &&
+             data.completedJobs is int && data.completedJobs >= 0 && data.completedJobs <= 100000 &&
+             data.postedJobs is int && data.postedJobs >= 0 && data.postedJobs <= 100000 &&
+             data.verifiedGoogle is bool &&
+             (!('lastReviewId' in data) || (data.lastReviewId is string && isValidId(data.lastReviewId))) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll(['userId', 'preferredRadiusKm', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'email', 'preferredRadiusKm', 'lastAreaName', 'createdAt', 'updatedAt']) &&
+             isValidId(data.userId) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.preferredRadiusKm is int && data.preferredRadiusKm >= 1 && data.preferredRadiusKm <= 100 &&
+             (!('lastAreaName' in data) || (data.lastAreaName is string && data.lastAreaName.size() <= 80)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBounty(data) {
+      return data.keys().hasOnly([
+               'requesterId', 'requesterName', 'requesterTrustScore',
+               'title', 'description', 'category', 'budgetAmount',
+               'slotsTotal', 'slotsFilled', 'scheduledSlot', 'areaName',
+               'latitude', 'longitude', 'status', 'bidCount', 'lowestBidAmount',
+               'acceptedBidderIds', 'acceptedBidIds',
+               'startOtp', 'finishOtp', 'workPhase', 'startOtpVerified', 'finishOtpVerified',
+               'agreedAmount', 'paymentMethod', 'paymentStatus', 'advanceAmount', 'paymentReference',
+               'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.requesterId) &&
+             data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 60 &&
+             (data.requesterTrustScore is float || data.requesterTrustScore is int) && data.requesterTrustScore >= 0 && data.requesterTrustScore <= 100 &&
+             data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 600 &&
+             isValidCategory(data.category) &&
+             data.budgetAmount is int && data.budgetAmount >= 10 && data.budgetAmount <= 1000000 &&
+             data.slotsTotal is int && data.slotsTotal >= 1 && data.slotsTotal <= 10 &&
+             data.slotsFilled is int && data.slotsFilled >= 0 && data.slotsFilled <= data.slotsTotal &&
+             data.scheduledSlot is string && data.scheduledSlot.size() >= 2 && data.scheduledSlot.size() <= 80 &&
+             data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 100 &&
+             isValidLat(data.latitude) &&
+             isValidLng(data.longitude) &&
+             isValidBountyStatus(data.status) &&
+             data.bidCount is int && data.bidCount >= 0 && data.bidCount <= 10000 &&
+             data.lowestBidAmount is int && data.lowestBidAmount >= 0 && data.lowestBidAmount <= data.budgetAmount &&
+             data.acceptedBidderIds is list && data.acceptedBidderIds.size() <= 10 &&
+             data.acceptedBidIds is list && data.acceptedBidIds.size() <= 10 &&
+             (!('startOtp' in data) || isValidOtp(data.startOtp)) &&
+             (!('finishOtp' in data) || isValidOtp(data.finishOtp)) &&
+             (!('workPhase' in data) || isValidWorkPhase(data.workPhase)) &&
+             (!('startOtpVerified' in data) || data.startOtpVerified is bool) &&
+             (!('finishOtpVerified' in data) || data.finishOtpVerified is bool) &&
+             (!('agreedAmount' in data) || (data.agreedAmount is int && data.agreedAmount >= 0 && data.agreedAmount <= 10000000)) &&
+             (!('paymentMethod' in data) || isValidPaymentMethod(data.paymentMethod)) &&
+             (!('paymentStatus' in data) || isValidPaymentStatus(data.paymentStatus)) &&
+             (!('advanceAmount' in data) || (data.advanceAmount is int && data.advanceAmount >= 0 && data.advanceAmount <= 10000000)) &&
+             (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 80)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidEditDetails(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 600 &&
+             isValidCategory(data.category) &&
+             data.budgetAmount is int && data.budgetAmount >= 10 && data.budgetAmount <= 1000000 &&
+             data.slotsTotal is int && data.slotsTotal >= 1 && data.slotsTotal <= 10 &&
+             data.slotsFilled <= data.slotsTotal &&
+             data.scheduledSlot is string && data.scheduledSlot.size() >= 2 && data.scheduledSlot.size() <= 80 &&
+             data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 100 &&
+             isValidLat(data.latitude) &&
+             isValidLng(data.longitude);
+    }
+
+    function isRequesterBountyUpdate() {
+      let old = resource.data;
+      let data = request.resource.data;
+      let changed = data.diff(old).affectedKeys();
+      return (
+        // Action A: Edit open bounty details
+        (
+          old.status == 'OPEN' && data.status == 'OPEN' &&
+          changed.hasOnly(['title', 'description', 'category', 'budgetAmount', 'slotsTotal', 'scheduledSlot', 'areaName', 'latitude', 'longitude', 'updatedAt']) &&
+          data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
+          data.budgetAmount is int && data.budgetAmount >= 10 && data.budgetAmount <= 1000000 &&
+          data.slotsTotal is int && data.slotsTotal >= data.slotsFilled && data.slotsTotal <= 10
+        ) ||
+        // Action A2: Requester reconciles lowestBidAmount from live active bids
+        (
+          old.status == 'OPEN' &&
+          changed.hasOnly(['lowestBidAmount', 'updatedAt']) &&
+          data.lowestBidAmount is int && data.lowestBidAmount >= 0 && data.lowestBidAmount <= old.budgetAmount
+        ) ||
+        // Action B: Accept bidder, fill slot, set OTPs & agreed amount
+        (
+          old.status == 'OPEN' &&
+          changed.hasOnly(['acceptedBidderIds', 'acceptedBidIds', 'slotsFilled', 'status', 'startOtp', 'finishOtp', 'workPhase', 'startOtpVerified', 'finishOtpVerified', 'agreedAmount', 'updatedAt']) &&
+          data.slotsFilled == old.slotsFilled + 1 && data.slotsFilled <= old.slotsTotal &&
+          data.acceptedBidderIds.size() == old.acceptedBidderIds.size() + 1 &&
+          data.acceptedBidIds.size() == old.acceptedBidIds.size() + 1 &&
+          ((data.slotsFilled == old.slotsTotal && data.status == 'ASSIGNED') || (data.slotsFilled < old.slotsTotal && data.status == 'OPEN'))
+        ) ||
+        // Action C: Complete assigned bounty or cancel open/assigned bounty
+        (
+          old.status != 'COMPLETED' &&
+          changed.hasOnly(['status', 'workPhase', 'updatedAt']) &&
+          ((old.status == 'ASSIGNED' && data.status == 'COMPLETED') || ((old.status == 'OPEN' || old.status == 'ASSIGNED') && data.status == 'CANCELLED'))
+        ) ||
+        // Action G: Escrow / Milestone Payment updates (Lock, Advance, Release)
+        (
+          old.slotsFilled > 0 &&
+          old.get('paymentStatus', 'UNFUNDED') != 'CONFIRMED' &&
+          changed.hasOnly(['paymentMethod', 'paymentStatus', 'advanceAmount', 'paymentReference', 'updatedAt']) &&
+          data.paymentStatus in ['ESCROW_HELD', 'ADVANCE_PAID', 'RELEASED'] &&
+          data.get('advanceAmount', 0) >= 0
+        )
+      );
+    }
+
+    function isAcceptedWorkerBountyUpdate() {
+      let old = resource.data;
+      let data = request.resource.data;
+      let changed = data.diff(old).affectedKeys();
+      return (
+        // Action F1: Verify 4-digit Start OTP
+        (
+          old.status != 'COMPLETED' &&
+          changed.hasOnly(['workPhase', 'startOtpVerified', 'updatedAt']) &&
+          data.workPhase == 'IN_PROGRESS' && data.startOtpVerified == true &&
+          old.get('startOtp', '').size() == 4 && old.get('startOtpVerified', false) == false
+        ) ||
+        // Action F2: Verify 4-digit Finish OTP
+        (
+          old.status != 'COMPLETED' &&
+          changed.hasOnly(['workPhase', 'finishOtpVerified', 'status', 'updatedAt']) &&
+          data.workPhase == 'FINISHED' && data.finishOtpVerified == true &&
+          old.get('finishOtp', '').size() == 4 && old.get('startOtpVerified', false) == true &&
+          old.get('finishOtpVerified', false) == false &&
+          ((old.status == 'ASSIGNED' && data.status == 'COMPLETED') || data.status == old.status)
+        ) ||
+        // Action H: Confirm full payment receipt (locks payment record)
+        (
+          old.get('paymentStatus', '') == 'RELEASED' &&
+          changed.hasOnly(['paymentStatus', 'updatedAt']) &&
+          data.paymentStatus == 'CONFIRMED'
+        )
+      );
+    }
+
+    function isBidderBountyStatsUpdate(bountyId) {
+      let old = resource.data;
+      let data = request.resource.data;
+      let changed = data.diff(old).affectedKeys();
+      let bidPath = /databases/$(database)/documents/bids/$(bountyId + '_' + request.auth.uid);
+      return old.status == 'OPEN' && (
+        // Action D: New bid updates bidCount & lowestBidAmount
+        (
+          changed.hasOnly(['bidCount', 'lowestBidAmount', 'updatedAt']) &&
+          data.bidCount == old.bidCount + 1 &&
+          data.lowestBidAmount is int && data.lowestBidAmount > 0 && data.lowestBidAmount <= old.budgetAmount &&
+          (old.lowestBidAmount == 0 || data.lowestBidAmount <= old.lowestBidAmount) &&
+          existsAfter(bidPath)
+        ) ||
+        // Action E: Revised bid updates lowestBidAmount (lowered, or raised by current lowest bidder)
+        (
+          changed.hasOnly(['lowestBidAmount', 'updatedAt']) &&
+          data.lowestBidAmount is int && data.lowestBidAmount > 0 && data.lowestBidAmount <= old.budgetAmount &&
+          exists(bidPath) &&
+          (
+            old.lowestBidAmount == 0 ||
+            data.lowestBidAmount < old.lowestBidAmount ||
+            (
+              get(bidPath).data.bidAmount <= old.lowestBidAmount &&
+              getAfter(bidPath).data.bidAmount == data.lowestBidAmount
+            )
+          )
+        )
+      );
+    }
+
+    function isBaseBountyUpdate() {
+      let old = resource.data;
+      let data = request.resource.data;
+      return isSignedIn() &&
+             old.status != 'CANCELLED' &&
+             data.requesterId == old.requesterId &&
+             data.createdAt == old.createdAt &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function canCreateBid(bidId) {
+      let data = request.resource.data;
+      let bountyPath = /databases/$(database)/documents/bounties/$(data.bountyId);
+      return isSignedIn() &&
+             isValidId(bidId) &&
+             isValidBid(data) &&
+             data.bidderId == request.auth.uid &&
+             data.status == 'PENDING' &&
+             bidId == (data.bountyId + '_' + request.auth.uid) &&
+             exists(bountyPath) &&
+             get(bountyPath).data.status == 'OPEN' &&
+             get(bountyPath).data.requesterId == data.requesterId &&
+             data.bidAmount <= get(bountyPath).data.budgetAmount;
+    }
+
+    function isValidBid(data) {
+      return data.keys().hasAll([
+               'bountyId', 'bountyTitle', 'bountyCategory', 'bountyBudget',
+               'requesterId', 'bidderId', 'bidderName', 'bidderTrustScore',
+               'bidderCompletedJobs', 'bidderRatingAvg', 'bidderArea',
+               'bidderLatitude', 'bidderLongitude', 'bidAmount', 'pitch',
+               'availabilityNote', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'bountyId', 'bountyTitle', 'bountyCategory', 'bountyBudget',
+               'requesterId', 'bidderId', 'bidderName', 'bidderTrustScore',
+               'bidderCompletedJobs', 'bidderRatingAvg', 'bidderArea',
+               'bidderLatitude', 'bidderLongitude', 'bidAmount', 'pitch',
+               'availabilityNote', 'status', 'createdAt', 'updatedAt'
+             ]) &&
+             isValidId(data.bountyId) &&
+             data.bountyTitle is string && data.bountyTitle.size() >= 1 && data.bountyTitle.size() <= 100 &&
+             isValidCategory(data.bountyCategory) &&
+             data.bountyBudget is int && data.bountyBudget >= 10 && data.bountyBudget <= 1000000 &&
+             isValidId(data.requesterId) &&
+             isValidId(data.bidderId) &&
+             data.bidderId != data.requesterId &&
+             data.bidderName is string && data.bidderName.size() >= 1 && data.bidderName.size() <= 60 &&
+             (data.bidderTrustScore is float || data.bidderTrustScore is int) && data.bidderTrustScore >= 0 && data.bidderTrustScore <= 100 &&
+             data.bidderCompletedJobs is int && data.bidderCompletedJobs >= 0 && data.bidderCompletedJobs <= 100000 &&
+             (data.bidderRatingAvg is float || data.bidderRatingAvg is int) && data.bidderRatingAvg >= 0 && data.bidderRatingAvg <= 5 &&
+             data.bidderArea is string && data.bidderArea.size() <= 100 &&
+             isValidLat(data.bidderLatitude) &&
+             isValidLng(data.bidderLongitude) &&
+             data.bidAmount is int && data.bidAmount >= 1 && data.bidAmount <= data.bountyBudget &&
+             data.pitch is string && data.pitch.size() >= 3 && data.pitch.size() <= 300 &&
+             data.availabilityNote is string && data.availabilityNote.size() >= 2 && data.availabilityNote.size() <= 100 &&
+             isValidBidStatus(data.status) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+               'bountyId', 'bountyTitle', 'reviewerId', 'reviewerName',
+               'workerId', 'rating', 'comment', 'tags', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'bountyId', 'bountyTitle', 'reviewerId', 'reviewerName',
+               'workerId', 'rating', 'comment', 'tags', 'createdAt'
+             ]) &&
+             isValidId(data.bountyId) &&
+             data.bountyTitle is string && data.bountyTitle.size() >= 1 && data.bountyTitle.size() <= 100 &&
+             isValidId(data.reviewerId) &&
+             data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 60 &&
+             isValidId(data.workerId) &&
+             data.reviewerId != data.workerId &&
+             data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+             data.comment is string && data.comment.size() <= 400 &&
+             data.tags is list && data.tags.size() <= 5 &&
+             (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 32)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+               'recipientId', 'senderId', 'senderName', 'type',
+               'title', 'body', 'bountyId', 'read', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'recipientId', 'senderId', 'senderName', 'type',
+               'title', 'body', 'bountyId', 'read', 'createdAt'
+             ]) &&
+             isValidId(data.recipientId) &&
+             isValidId(data.senderId) &&
+             data.recipientId != data.senderId &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             isValidNotificationType(data.type) &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 240 &&
+             isValidId(data.bountyId) &&
+             data.read is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll([
+               'threadKey', 'bountyId', 'bountyTitle', 'requesterId',
+               'bidderId', 'participants', 'senderId', 'senderName',
+               'text', 'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'threadKey', 'bountyId', 'bountyTitle', 'requesterId',
+               'bidderId', 'participants', 'senderId', 'senderName',
+               'text', 'createdAt'
+             ]) &&
+             isValidId(data.threadKey) &&
+             isValidId(data.bountyId) &&
+             data.bountyTitle is string && data.bountyTitle.size() >= 1 && data.bountyTitle.size() <= 100 &&
+             isValidId(data.requesterId) &&
+             isValidId(data.bidderId) &&
+             data.requesterId != data.bidderId &&
+             data.participants is list && data.participants.size() == 2 &&
+             data.requesterId in data.participants &&
+             data.bidderId in data.participants &&
+             isValidId(data.senderId) &&
+             data.senderId in data.participants &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 400 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. Public Profiles (No PII; trust score & reputation)
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidPublicProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().trustScore == 75 &&
+                       incoming().ratingSum == 0 &&
+                       incoming().reviewCount == 0 &&
+                       incoming().completedJobs == 0 &&
+                       incoming().postedJobs == 0 &&
+                       !('lastReviewId' in incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidPublicProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().verifiedGoogle == existing().verifiedGoogle && (
+                         // Action A: Owner edits bio, name, skills, area, or increments postedJobs
+                         (
+                           request.auth.uid == userId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'bio', 'skills', 'cityArea', 'postedJobs', 'updatedAt']) &&
+                           incoming().postedJobs >= existing().postedJobs &&
+                           incoming().postedJobs <= existing().postedJobs + 1
+                         ) ||
+                         // Action B: Verified requester atomically updates worker trust score alongside a new review
+                         (
+                           request.auth.uid != userId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['trustScore', 'ratingSum', 'reviewCount', 'completedJobs', 'lastReviewId', 'updatedAt']) &&
+                           'lastReviewId' in incoming() &&
+                           incoming().reviewCount == existing().reviewCount + 1 &&
+                           incoming().completedJobs == existing().completedJobs + 1 &&
+                           incoming().ratingSum >= existing().ratingSum + 1 &&
+                           incoming().ratingSum <= existing().ratingSum + 5 &&
+                           existsAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)) &&
+                           getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.workerId == userId &&
+                           getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.reviewerId == request.auth.uid
+                         )
+                       );
+
+      allow delete: if false;
+    }
+
+    // 2. Private User Account (Owner-only PII & preferences)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().userId == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserAccount(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['email', 'preferredRadiusKm', 'lastAreaName', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // 3. Bounties (Hyperlocal work/service requests)
+    match /bounties/{bountyId} {
+      allow get: if isSignedIn() && isValidId(bountyId) && (
+        resource == null ||
+        resource.data.status == 'OPEN' ||
+        resource.data.requesterId == request.auth.uid ||
+        request.auth.uid in resource.data.acceptedBidderIds
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.status == 'OPEN' ||
+        resource.data.requesterId == request.auth.uid ||
+        request.auth.uid in resource.data.acceptedBidderIds
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(bountyId) &&
+                       isValidBounty(incoming()) &&
+                       incoming().requesterId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().slotsFilled == 0 &&
+                       incoming().bidCount == 0 &&
+                       incoming().lowestBidAmount == 0 &&
+                       incoming().acceptedBidderIds.size() == 0 &&
+                       incoming().acceptedBidIds.size() == 0 &&
+                       (!('startOtpVerified' in incoming()) || incoming().startOtpVerified == false) &&
+                       (!('finishOtpVerified' in incoming()) || incoming().finishOtpVerified == false) &&
+                       (!('paymentStatus' in incoming()) || incoming().paymentStatus == 'UNFUNDED');
+
+      // Role-scoped update rules (short-circuit status checks BEFORE diff() so diff runs at most once)
+      allow update: if isBaseBountyUpdate() && (
+        (resource.data.requesterId == request.auth.uid && isRequesterBountyUpdate()) ||
+        (request.auth.uid in resource.data.acceptedBidderIds && isAcceptedWorkerBountyUpdate()) ||
+        (resource.data.requesterId != request.auth.uid && resource.data.status == 'OPEN' && isBidderBountyStatsUpdate(bountyId))
+      );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(bountyId) &&
+                       existing().requesterId == request.auth.uid &&
+                       existing().status == 'OPEN' &&
+                       existing().slotsFilled == 0;
+    }
+
+    // 4. Bids (Competitive reverse-auction offers)
+    match /bids/{bidId} {
+      allow get: if isSignedIn() && isValidId(bidId) && (
+        resource == null ||
+        resource.data.bidderId == request.auth.uid ||
+        resource.data.requesterId == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.bidderId == request.auth.uid ||
+        resource.data.requesterId == request.auth.uid
+      );
+
+      allow create: if canCreateBid(bidId);
+
+      allow update: if isSignedIn() &&
+                       isValidId(bidId) &&
+                       isValidBid(incoming()) &&
+                       existing().status == 'PENDING' &&
+                       incoming().bountyId == existing().bountyId &&
+                       incoming().requesterId == existing().requesterId &&
+                       incoming().bidderId == existing().bidderId &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action A: Bidder revises price/pitch or withdraws pending bid
+                         (
+                           existing().bidderId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['bidAmount', 'pitch', 'availabilityNote', 'status', 'updatedAt']) &&
+                           (incoming().status == 'PENDING' || incoming().status == 'WITHDRAWN')
+                         ) ||
+                         // Action B: Requester accepts or rejects a pending bid
+                         (
+                           existing().requesterId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                           (incoming().status == 'ACCEPTED' || incoming().status == 'REJECTED')
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidId(bidId) &&
+                       existing().bidderId == request.auth.uid &&
+                       existing().status == 'PENDING';
+    }
+
+    // 5. Reviews (Immutable post-completion ratings)
+    match /reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId) && (
+        resource == null ||
+        resource.data.workerId == request.auth.uid ||
+        resource.data.reviewerId == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.workerId == request.auth.uid ||
+        resource.data.reviewerId == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(reviewId) &&
+                       isValidReview(incoming()) &&
+                       incoming().reviewerId == request.auth.uid &&
+                       reviewId == (incoming().bountyId + '_' + incoming().workerId) &&
+                       exists(/databases/$(database)/documents/bounties/$(incoming().bountyId)) &&
+                       get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.requesterId == request.auth.uid &&
+                       get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.status == 'COMPLETED' &&
+                       incoming().workerId in get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.acceptedBidderIds;
+
+      allow update, delete: if false;
+    }
+
+    // 6. Real-Time Notifications (Strictly recipient-scoped)
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && (
+        resource == null ||
+        resource.data.recipientId == request.auth.uid
+      );
+      allow list: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().read == false &&
+                       exists(/databases/$(database)/documents/bounties/$(incoming().bountyId));
+
+      allow update: if isSignedIn() &&
+                       isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       existing().recipientId == request.auth.uid &&
+                       incoming().recipientId == existing().recipientId &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read']) &&
+                       incoming().read == true;
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && existing().recipientId == request.auth.uid;
+    }
+
+    // 7. Quick Chat Messages (Strictly 2-party participant-scoped)
+    match /messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (
+        resource == null ||
+        request.auth.uid in resource.data.participants
+      );
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+      allow create: if isSignedIn() &&
+                       isValidId(messageId) &&
+                       isValidMessage(incoming()) &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().threadKey == (incoming().bountyId + '_' + incoming().bidderId) &&
+                       exists(/databases/$(database)/documents/bounties/$(incoming().bountyId)) &&
+                       get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.requesterId == incoming().requesterId;
+
+      allow update, delete: if false;
+    }
+  }
+}

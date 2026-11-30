@@ -1,0 +1,6 @@
+{
+  "name": "NearBid",
+  "description": "Hyperlocal reverse-auction bounty and service marketplace where users post tasks, nearby providers submit competitive bids with verified trust scores, and requesters choose the best match.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

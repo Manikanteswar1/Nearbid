@@ -1,0 +1,643 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public reputation, skills, and trust score profile for a NearBid community member. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name shown on bounties and bids"
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short service provider bio and experience summary"
+        },
+        "skills": {
+          "type": "array",
+          "description": "Up to 8 service categories or skill tags"
+        },
+        "cityArea": {
+          "type": "string",
+          "description": "General neighborhood or locality name (no exact street address)"
+        },
+        "trustScore": {
+          "type": "number",
+          "description": "Computed trust score from 0 to 100 based on verified Google identity, completed jobs, and ratings"
+        },
+        "ratingSum": {
+          "type": "number",
+          "description": "Cumulative sum of star ratings received"
+        },
+        "reviewCount": {
+          "type": "integer",
+          "description": "Total number of verified reviews received"
+        },
+        "completedJobs": {
+          "type": "integer",
+          "description": "Total number of bounties completed by this member"
+        },
+        "postedJobs": {
+          "type": "integer",
+          "description": "Total number of bounties posted by this member"
+        },
+        "verifiedGoogle": {
+          "type": "boolean",
+          "description": "Whether account is verified via Google Sign-In"
+        },
+        "lastReviewId": {
+          "type": "string",
+          "description": "Optional ID of the latest review document that atomically updated trust metrics"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "bio",
+        "skills",
+        "cityArea",
+        "trustScore",
+        "ratingSum",
+        "reviewCount",
+        "completedJobs",
+        "postedJobs",
+        "verifiedGoogle",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private owner-only account settings and optional PII (email, last known coordinates).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID"
+        },
+        "email": {
+          "type": "string",
+          "description": "Private Google account email address"
+        },
+        "preferredRadiusKm": {
+          "type": "integer",
+          "description": "Preferred search radius in kilometers"
+        },
+        "lastAreaName": {
+          "type": "string",
+          "description": "Last saved neighborhood label"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "userId",
+        "preferredRadiusKm",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Bounty": {
+      "title": "Bounty",
+      "description": "A local work or service bounty request where nearby providers submit competitive lower bids.",
+      "type": "object",
+      "properties": {
+        "requesterId": {
+          "type": "string",
+          "description": "UID of the user who raised the bounty"
+        },
+        "requesterName": {
+          "type": "string",
+          "description": "Display name of the requester"
+        },
+        "requesterTrustScore": {
+          "type": "number",
+          "description": "Trust score of the requester at posting time"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short task title"
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed requirements for the task"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "CATERING",
+            "CLEANING",
+            "FOOD",
+            "RIDE",
+            "REPAIR",
+            "ERRANDS",
+            "TUTORING",
+            "CUSTOM"
+          ],
+          "description": "Service category"
+        },
+        "budgetAmount": {
+          "type": "integer",
+          "description": "Maximum offer price set by the requester"
+        },
+        "slotsTotal": {
+          "type": "integer",
+          "description": "Number of workers or service slots needed (1 to 10)"
+        },
+        "slotsFilled": {
+          "type": "integer",
+          "description": "Number of slots accepted so far"
+        },
+        "scheduledSlot": {
+          "type": "string",
+          "description": "Date and time window when service is needed"
+        },
+        "areaName": {
+          "type": "string",
+          "description": "Locality or neighborhood name for the task"
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Task latitude coordinate for nearby distance sorting"
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Task longitude coordinate for nearby distance sorting"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "OPEN",
+            "ASSIGNED",
+            "COMPLETED",
+            "CANCELLED"
+          ],
+          "description": "Lifecycle status of the bounty"
+        },
+        "bidCount": {
+          "type": "integer",
+          "description": "Total number of bids placed on this bounty"
+        },
+        "lowestBidAmount": {
+          "type": "integer",
+          "description": "Lowest bid amount received so far (0 if no bids yet)"
+        },
+        "acceptedBidderIds": {
+          "type": "array",
+          "description": "UIDs of accepted bidders (bounded to 10)"
+        },
+        "acceptedBidIds": {
+          "type": "array",
+          "description": "IDs of accepted bid documents (bounded to 10)"
+        },
+        "startOtp": {
+          "type": "string",
+          "description": "4-digit job start handshake OTP generated upon slot booking"
+        },
+        "finishOtp": {
+          "type": "string",
+          "description": "4-digit job finish handshake OTP generated upon slot booking"
+        },
+        "workPhase": {
+          "type": "string",
+          "enum": [
+            "NOT_STARTED",
+            "IN_PROGRESS",
+            "FINISHED"
+          ],
+          "description": "On-site execution phase tracked via OTP handshake"
+        },
+        "startOtpVerified": {
+          "type": "boolean",
+          "description": "Whether the worker verified the 4-digit start OTP"
+        },
+        "finishOtpVerified": {
+          "type": "boolean",
+          "description": "Whether the worker verified the 4-digit finish OTP"
+        },
+        "agreedAmount": {
+          "type": "integer",
+          "description": "Total agreed bid amount across accepted workers"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": [
+            "UPI",
+            "CASH",
+            "BANK_TRANSFER"
+          ],
+          "description": "Selected payment settlement mode"
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": [
+            "UNFUNDED",
+            "ESCROW_HELD",
+            "ADVANCE_PAID",
+            "RELEASED",
+            "CONFIRMED"
+          ],
+          "description": "Milestone and escrow payment tracking state"
+        },
+        "advanceAmount": {
+          "type": "integer",
+          "description": "Optional start milestone advance amount paid"
+        },
+        "paymentReference": {
+          "type": "string",
+          "description": "Optional UPI transaction reference or cash receipt note"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "requesterId",
+        "requesterName",
+        "requesterTrustScore",
+        "title",
+        "description",
+        "category",
+        "budgetAmount",
+        "slotsTotal",
+        "slotsFilled",
+        "scheduledSlot",
+        "areaName",
+        "latitude",
+        "longitude",
+        "status",
+        "bidCount",
+        "lowestBidAmount",
+        "acceptedBidderIds",
+        "acceptedBidIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Bid": {
+      "title": "Bid",
+      "description": "A competitive reverse-auction bid submitted by a nearby provider for a bounty.",
+      "type": "object",
+      "properties": {
+        "bountyId": {
+          "type": "string",
+          "description": "ID of the parent bounty"
+        },
+        "bountyTitle": {
+          "type": "string",
+          "description": "Snapshot of bounty title for My Bids display"
+        },
+        "bountyCategory": {
+          "type": "string",
+          "description": "Snapshot of bounty category"
+        },
+        "bountyBudget": {
+          "type": "integer",
+          "description": "Snapshot of bounty max offer"
+        },
+        "requesterId": {
+          "type": "string",
+          "description": "Denormalized requester UID for secure bid queries"
+        },
+        "bidderId": {
+          "type": "string",
+          "description": "UID of the user placing the bid"
+        },
+        "bidderName": {
+          "type": "string",
+          "description": "Display name of the bidder"
+        },
+        "bidderTrustScore": {
+          "type": "number",
+          "description": "Bidder trust score snapshot (0 to 100)"
+        },
+        "bidderCompletedJobs": {
+          "type": "integer",
+          "description": "Completed jobs count snapshot"
+        },
+        "bidderRatingAvg": {
+          "type": "number",
+          "description": "Average star rating snapshot (0 to 5)"
+        },
+        "bidderArea": {
+          "type": "string",
+          "description": "Bidder neighborhood label"
+        },
+        "bidderLatitude": {
+          "type": "number",
+          "description": "Bidder latitude at bid time"
+        },
+        "bidderLongitude": {
+          "type": "number",
+          "description": "Bidder longitude at bid time"
+        },
+        "bidAmount": {
+          "type": "integer",
+          "description": "Proposed lower or equal price"
+        },
+        "pitch": {
+          "type": "string",
+          "description": "Short proposal message from the bidder"
+        },
+        "availabilityNote": {
+          "type": "string",
+          "description": "Estimated arrival or slot confirmation note"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "ACCEPTED",
+            "REJECTED",
+            "WITHDRAWN"
+          ],
+          "description": "Bid status"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "bountyId",
+        "bountyTitle",
+        "bountyCategory",
+        "bountyBudget",
+        "requesterId",
+        "bidderId",
+        "bidderName",
+        "bidderTrustScore",
+        "bidderCompletedJobs",
+        "bidderRatingAvg",
+        "bidderArea",
+        "bidderLatitude",
+        "bidderLongitude",
+        "bidAmount",
+        "pitch",
+        "availabilityNote",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified post-completion review submitted by a bounty requester to update a worker's trust score.",
+      "type": "object",
+      "properties": {
+        "bountyId": {
+          "type": "string",
+          "description": "Completed bounty ID"
+        },
+        "bountyTitle": {
+          "type": "string",
+          "description": "Completed bounty title"
+        },
+        "reviewerId": {
+          "type": "string",
+          "description": "UID of the bounty requester leaving the review"
+        },
+        "reviewerName": {
+          "type": "string",
+          "description": "Display name of the requester"
+        },
+        "workerId": {
+          "type": "string",
+          "description": "UID of the accepted worker being rated"
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Star rating from 1 to 5"
+        },
+        "comment": {
+          "type": "string",
+          "description": "Optional feedback comment"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 5 trust badges like Punctual, Reliable, Skilled"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "bountyId",
+        "bountyTitle",
+        "reviewerId",
+        "reviewerName",
+        "workerId",
+        "rating",
+        "comment",
+        "tags",
+        "createdAt"
+      ]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Real-time notification alert for bids, slot selections, messages, completions, and reviews.",
+      "type": "object",
+      "properties": {
+        "recipientId": {
+          "type": "string",
+          "description": "UID of the user receiving the notification"
+        },
+        "senderId": {
+          "type": "string",
+          "description": "UID of the user triggering the notification"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the sender"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "NEW_BID",
+            "BID_ACCEPTED",
+            "BID_REJECTED",
+            "JOB_STARTED",
+            "TASK_COMPLETED",
+            "PAYMENT_UPDATE",
+            "NEW_MESSAGE",
+            "NEW_REVIEW"
+          ],
+          "description": "Notification event category"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short notification heading"
+        },
+        "body": {
+          "type": "string",
+          "description": "Plain-language notification summary"
+        },
+        "bountyId": {
+          "type": "string",
+          "description": "Related bounty ID for direct navigation"
+        },
+        "read": {
+          "type": "boolean",
+          "description": "Whether the recipient has viewed this notification"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "recipientId",
+        "senderId",
+        "senderName",
+        "type",
+        "title",
+        "body",
+        "bountyId",
+        "read",
+        "createdAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Private 1-on-1 quick chat message between a bounty requester and a nearby bidder.",
+      "type": "object",
+      "properties": {
+        "threadKey": {
+          "type": "string",
+          "description": "Deterministic key combining bountyId and bidderId"
+        },
+        "bountyId": {
+          "type": "string",
+          "description": "Parent bounty ID"
+        },
+        "bountyTitle": {
+          "type": "string",
+          "description": "Snapshot of the bounty title"
+        },
+        "requesterId": {
+          "type": "string",
+          "description": "UID of the bounty requester"
+        },
+        "bidderId": {
+          "type": "string",
+          "description": "UID of the bidder / helper"
+        },
+        "participants": {
+          "type": "array",
+          "description": "Two-element list containing requesterId and bidderId"
+        },
+        "senderId": {
+          "type": "string",
+          "description": "UID of the message author"
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Display name of the message author"
+        },
+        "text": {
+          "type": "string",
+          "description": "Chat message content"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()"
+        }
+      },
+      "required": [
+        "threadKey",
+        "bountyId",
+        "bountyTitle",
+        "requesterId",
+        "bidderId",
+        "participants",
+        "senderId",
+        "senderName",
+        "text",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/publicProfiles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/PublicProfile"
+      },
+      "description": "Public trust score and service profile for each signed-in user (no PII)."
+    },
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "Private owner-only account settings and PII."
+    },
+    "/bounties/{bountyId}": {
+      "schema": {
+        "$ref": "#/entities/Bounty"
+      },
+      "description": "Hyperlocal service and task bounty requests."
+    },
+    "/bids/{bidId}": {
+      "schema": {
+        "$ref": "#/entities/Bid"
+      },
+      "description": "Competitive reverse-auction bids placed by nearby workers."
+    },
+    "/reviews/{reviewId}": {
+      "schema": {
+        "$ref": "#/entities/Review"
+      },
+      "description": "Immutable verified reviews for completed bounties."
+    },
+    "/notifications/{notificationId}": {
+      "schema": {
+        "$ref": "#/entities/AppNotification"
+      },
+      "description": "Per-user real-time alerts for bids, bookings, messages, and reviews."
+    },
+    "/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/ChatMessage"
+      },
+      "description": "Two-party quick chat messages linked to a bounty."
+    }
+  }
+}
