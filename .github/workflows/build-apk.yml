@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      GRADLE_OPTS: "-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
+      GRADLE_OPTS: "-Xmx512m -Dfile.encoding=UTF-8"
 
     steps:
       - name: Checkout repository
@@ -22,14 +22,20 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Accept Android SDK licenses & install SDK 36.1
+      - name: Install Android SDK 36.1 & Build Tools 36.0.0
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           SDKMANAGER=$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1)
           echo "Using sdkmanager: $SDKMANAGER"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-36.1" || true
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "platforms;android-36.1" "build-tools;36.0.0"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          echo "Installed platforms:"
+          ls -1 "$SDK_ROOT/platforms"
+          echo "Installed build-tools:"
+          ls -1 "$SDK_ROOT/build-tools"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
@@ -50,9 +56,16 @@ jobs:
               -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
+          keytool -list -keystore debug.keystore -storepass android
+          ls -la .env.example app/google-services.json 2>&1 || true
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-configuration-cache --stacktrace
+        run: >
+          gradle :app:assembleDebug
+          --no-configuration-cache
+          --max-workers=2
+          --console=plain
+          -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8"
 
       - name: Upload NearBid APK Artifact
         uses: actions/upload-artifact@v4
