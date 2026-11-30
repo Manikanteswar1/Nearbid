@@ -77,6 +77,7 @@ import com.example.data.BountyRules
 import com.example.data.BountyStatus
 import com.example.data.GeoUtils
 import com.example.data.Review
+import com.example.data.ReviewRole
 import com.example.data.formatCurrency
 import com.example.ui.theme.NearBidThemeTokens
 import com.example.viewmodel.BidSortMode
@@ -107,6 +108,7 @@ fun BountyDetailScreen(
     onCompleteBounty: () -> Unit,
     onCancelBounty: () -> Unit,
     onSubmitReview: (workerId: String, rating: Long, comment: String, tags: List<String>) -> Unit,
+    onSubmitCreatorReview: (rating: Long, comment: String, tags: List<String>) -> Unit,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onBack: () -> Unit
 ) {
@@ -132,6 +134,7 @@ fun BountyDetailScreen(
 
     var reviewTargetWorkerId by remember { mutableStateOf<String?>(null) }
     var reviewTargetWorkerName by remember { mutableStateOf("") }
+    var showRateCreatorDialog by remember { mutableStateOf(false) }
     var showEditBidForm by remember { mutableStateOf(false) }
     var showCancelConfirmDialog by remember { mutableStateOf(false) }
 
@@ -157,7 +160,17 @@ fun BountyDetailScreen(
         activeIncomingBids.minOfOrNull { it.bidAmount } ?: Long.MAX_VALUE
     }
     val reviewedWorkerIds = remember(givenReviews, bounty.id) {
-        givenReviews.filter { it.bountyId == bounty.id }.map { it.workerId }.toSet()
+        givenReviews
+            .filter { it.bountyId == bounty.id && it.reviewRoleEnum == ReviewRole.WORKER }
+            .map { it.workerId }
+            .toSet()
+    }
+    val hasReviewedCreator = remember(givenReviews, bounty.id, bounty.requesterId) {
+        givenReviews.any {
+            it.bountyId == bounty.id &&
+                it.reviewRoleEnum == ReviewRole.CREATOR &&
+                it.workerId == bounty.requesterId
+        }
     }
 
     val statusColors = NearBidThemeTokens.statusColors
@@ -383,7 +396,10 @@ fun BountyDetailScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
                                         Icon(
                                             Icons.Rounded.Groups,
                                             contentDescription = null,
@@ -397,7 +413,37 @@ fun BountyDetailScreen(
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
-                                    TrustScorePill(score = bounty.requesterTrustScore)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (bounty.requesterReviewCount > 0L && bounty.requesterRatingAvg > 0.0) {
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.secondaryContainer
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Star,
+                                                        contentDescription = "Task Creator Rating",
+                                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                    Spacer(Modifier.width(3.dp))
+                                                    Text(
+                                                        text = "${String.format("%.1f", bounty.requesterRatingAvg)} Creator",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        TrustScorePill(score = bounty.requesterTrustScore)
+                                    }
                                 }
                             }
                         }
@@ -528,7 +574,7 @@ fun BountyDetailScreen(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "Your verified review directly updates their community Trust Score.",
+                                            text = "Your review is shown anonymously and updates their Work Rating.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = statusColors.onSuccessContainer.copy(alpha = 0.88f)
                                         )
@@ -706,6 +752,70 @@ fun BountyDetailScreen(
                             }
                         }
                     }
+                    // Accepted Worker -> Rate Task Creator once task is completed
+                    if (isAcceptedWorker && bounty.statusEnum == BountyStatus.COMPLETED) {
+                        item(key = "rate_creator_card") {
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = statusColors.successContainer.copy(alpha = 0.72f),
+                                border = BorderStroke(1.dp, statusColors.success.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = "Task Completed — Rate Task Creator",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = statusColors.onSuccessContainer,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Share anonymous feedback on working with ${bounty.requesterName}. This updates their Task Creator Rating separately from Work Rating.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = statusColors.onSuccessContainer.copy(alpha = 0.88f)
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = bounty.requesterName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = statusColors.onSuccessContainer
+                                        )
+                                        if (hasReviewedCreator) {
+                                            Surface(shape = RoundedCornerShape(10.dp), color = statusColors.successButton) {
+                                                Text(
+                                                    text = "Creator Reviewed ✓",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = statusColors.onSuccessButton,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier
+                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                        .testTag("creator_reviewed_badge")
+                                                )
+                                            }
+                                        } else {
+                                            Button(
+                                                onClick = { showRateCreatorDialog = true },
+                                                enabled = !isBusy,
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.testTag("rate_creator_button")
+                                            ) {
+                                                Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("Rate Task Creator")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     item {
                         if (myBid != null && !showEditBidForm) {
                             MyBidStatusCard(
@@ -751,7 +861,7 @@ fun BountyDetailScreen(
         }
     }
 
-    // Review Dialog for Completed Bounty
+    // Review Dialog for Completed Bounty (Requester -> Worker)
     val targetWorker = reviewTargetWorkerId
     if (targetWorker != null) {
         RateWorkerDialog(
@@ -761,6 +871,19 @@ fun BountyDetailScreen(
             onSubmit = { rating, comment, tags ->
                 onSubmitReview(targetWorker, rating, comment, tags)
                 reviewTargetWorkerId = null
+            }
+        )
+    }
+
+    // Review Dialog for Completed Bounty (Accepted Worker -> Task Creator)
+    if (showRateCreatorDialog) {
+        RateCreatorDialog(
+            creatorName = bounty.requesterName,
+            isBusy = isBusy,
+            onDismiss = { showRateCreatorDialog = false },
+            onSubmit = { rating, comment, tags ->
+                onSubmitCreatorReview(rating, comment, tags)
+                showRateCreatorDialog = false
             }
         )
     }
@@ -1098,11 +1221,11 @@ private fun RateWorkerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Rate $workerName") },
+        title = { Text("Rate Work by $workerName") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "How was the service? Your rating updates $workerName's community Trust Score.",
+                    text = "Reviews are shown anonymously without reviewer details and update $workerName's Work Rating.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1152,6 +1275,85 @@ private fun RateWorkerDialog(
                 onClick = { onSubmit(rating, comment.trim(), selectedTags.toList()) },
                 enabled = !isBusy,
                 modifier = Modifier.testTag("confirm_review_button")
+            ) {
+                Text("Submit Review")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RateCreatorDialog(
+    creatorName: String,
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (rating: Long, comment: String, tags: List<String>) -> Unit
+) {
+    var rating by remember { mutableLongStateOf(5L) }
+    var comment by remember { mutableStateOf("") }
+    var selectedTags by remember { mutableStateOf(setOf("Clear Instructions", "Prompt Payment")) }
+    val allTags = listOf("Clear Instructions", "Prompt Payment", "Respectful", "Fair Budget", "Good Communication")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rate Task Creator") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "How was working for $creatorName? Reviews are shown anonymously without reviewer details and update their Task Creator Rating.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    for (star in 1L..5L) {
+                        IconButton(onClick = { rating = star }) {
+                            Icon(
+                                imageVector = if (star <= rating) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                contentDescription = "$star stars",
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    allTags.forEach { tag ->
+                        val active = selectedTags.contains(tag)
+                        FilterChip(
+                            selected = active,
+                            onClick = {
+                                selectedTags = if (active) selectedTags - tag else selectedTags + tag
+                            },
+                            label = { Text(tag, style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = comment,
+                    onValueChange = { comment = it.take(400) },
+                    label = { Text("Feedback (optional)") },
+                    placeholder = { Text("e.g. Clear task details and smooth payment!") },
+                    minLines = 2,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(rating, comment.trim(), selectedTags.toList()) },
+                enabled = !isBusy,
+                modifier = Modifier.testTag("confirm_creator_review_button")
             ) {
                 Text("Submit Review")
             }

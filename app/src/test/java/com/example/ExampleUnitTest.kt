@@ -316,4 +316,27 @@ class ExampleUnitTest {
         assertFalse(com.example.data.AppUpdateChecker.isSafeDownloadUrl("file:///sdcard/app.apk"))
         assertFalse(com.example.data.AppUpdateChecker.isSafeDownloadUrl("   "))
     }
+
+    @Test
+    fun ratings_workAndTaskCreatorRatingsAreIndependent() {
+        val profile = PublicProfile(
+            ratingSum = 19.0,
+            reviewCount = 4L,
+            creatorRatingSum = 9.0,
+            creatorReviewCount = 2L,
+            trustScore = 92.0,
+            creatorTrustScore = 84.0
+        )
+        assertEquals(4.75, profile.workerAverageRating, 0.001)
+        assertEquals(4.75, profile.averageRating, 0.001)
+        assertEquals(4.5, profile.creatorAverageRating, 0.001)
+
+        // Legacy review without reviewRole defaults to WORKER
+        val legacyReview = com.example.data.Review(id = "r1", reviewRole = "")
+        assertEquals(com.example.data.ReviewRole.WORKER, legacyReview.reviewRoleEnum)
+
+        // Creator review parses accurately
+        val creatorReview = com.example.data.Review(id = "r2", reviewRole = "CREATOR")
+        assertEquals(com.example.data.ReviewRole.CREATOR, creatorReview.reviewRoleEnum)
+    }
 }

@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.PublicProfile
 import com.example.data.Review
+import com.example.data.ReviewRole
 import com.example.data.ServiceCategory
 import com.example.data.TrustScoreCalculator
 import com.example.ui.theme.CyanAuroraGlow
@@ -77,6 +78,12 @@ import com.example.ui.theme.DarkTrustHighGreen
 import com.example.ui.theme.NearBidThemeTokens
 import com.example.viewmodel.UiState
 import kotlin.math.roundToInt
+
+private enum class ReviewFilterTab(val label: String) {
+    ALL("All"),
+    WORKER("Work Reviews"),
+    CREATOR("Creator Reviews")
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -95,13 +102,28 @@ fun ProfileScreen(
     val profile = (profileState as? UiState.Success)?.data
     val reviews = (reviewsState as? UiState.Success)?.data.orEmpty()
     var showEditDialog by remember { mutableStateOf(false) }
+    var selectedReviewFilter by remember { mutableStateOf(ReviewFilterTab.ALL) }
 
     val displayName = profile?.displayName?.ifBlank { null } ?: fallbackName.ifBlank { "Community Member" }
     val trustScore = profile?.trustScore ?: 75.0
+    val creatorTrustScore = profile?.creatorTrustScore ?: 75.0
     val completedJobs = profile?.completedJobs ?: 0L
     val postedJobs = profile?.postedJobs ?: 0L
-    val avgRating = profile?.averageRating ?: 0.0
+    val workAvgRating = profile?.workerAverageRating ?: 0.0
+    val workReviewCount = profile?.reviewCount ?: 0L
+    val creatorAvgRating = profile?.creatorAverageRating ?: 0.0
+    val creatorReviewCount = profile?.creatorReviewCount ?: 0L
     val skills = profile?.skills.orEmpty()
+
+    val workReviewsCount = remember(reviews) { reviews.count { it.reviewRoleEnum == ReviewRole.WORKER } }
+    val creatorReviewsCount = remember(reviews) { reviews.count { it.reviewRoleEnum == ReviewRole.CREATOR } }
+    val filteredReviews = remember(reviews, selectedReviewFilter) {
+        when (selectedReviewFilter) {
+            ReviewFilterTab.ALL -> reviews
+            ReviewFilterTab.WORKER -> reviews.filter { it.reviewRoleEnum == ReviewRole.WORKER }
+            ReviewFilterTab.CREATOR -> reviews.filter { it.reviewRoleEnum == ReviewRole.CREATOR }
+        }
+    }
 
     // Smooth animated Trust Score progress & counter on first appear
     var animateMeter by remember { mutableStateOf(false) }
@@ -254,20 +276,61 @@ fun ProfileScreen(
                                 }
                             }
 
-                            // Frosted Stats Row
+                            // Frosted Stats Row — Separate Work Rating vs Task Creator Rating
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                StatPill("Completed", completedJobs.toString(), Modifier.weight(1f))
                                 StatPill(
-                                    "Avg Rating",
-                                    if (avgRating > 0.0) String.format("%.1f ★", avgRating) else "New",
+                                    "Work Rating",
+                                    if (workAvgRating > 0.0) String.format("%.1f ★", workAvgRating) else "New",
                                     Modifier.weight(1f)
                                 )
-                                StatPill("Posted", postedJobs.toString(), Modifier.weight(1f))
+                                StatPill(
+                                    "Creator Rating",
+                                    if (creatorAvgRating > 0.0) String.format("%.1f ★", creatorAvgRating) else "New",
+                                    Modifier.weight(1f)
+                                )
+                                StatPill("Jobs Done", completedJobs.toString(), Modifier.weight(0.9f))
                             }
                         }
+                    }
+                }
+            }
+
+            // Separate Work Rating & Task Creator Rating Breakdown Cards
+            item(key = "ratings_breakdown") {
+                AnimatedEntrance(delayMillis = 45) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("separate_ratings_section"),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        RatingRoleCard(
+                            title = "Work Rating",
+                            subtitle = "As a helper",
+                            averageRating = workAvgRating,
+                            reviewCount = workReviewCount,
+                            statLine = "$completedJobs completed • Trust ${trustScore.roundToInt()}",
+                            accentContainer = MaterialTheme.colorScheme.primaryContainer,
+                            accentOnContainer = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("work_rating_card")
+                        )
+                        RatingRoleCard(
+                            title = "Creator Rating",
+                            subtitle = "As a task poster",
+                            averageRating = creatorAvgRating,
+                            reviewCount = creatorReviewCount,
+                            statLine = "$postedJobs posted • Trust ${creatorTrustScore.roundToInt()}",
+                            accentContainer = MaterialTheme.colorScheme.secondaryContainer,
+                            accentOnContainer = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("creator_rating_card")
+                        )
                     }
                 }
             }
@@ -337,16 +400,41 @@ fun ProfileScreen(
                 }
             }
 
-            // Received Reviews Header
+            // Received Reviews Header & Role Filter Chips (Reviewer details are always hidden)
             item(key = "reviews_header") {
-                Text(
-                    text = "Verified Reviews (${reviews.size})",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Reviews (${reviews.size})",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedReviewFilter == ReviewFilterTab.ALL,
+                            onClick = { selectedReviewFilter = ReviewFilterTab.ALL },
+                            label = { Text("All (${reviews.size})") },
+                            modifier = Modifier.testTag("reviews_filter_all")
+                        )
+                        FilterChip(
+                            selected = selectedReviewFilter == ReviewFilterTab.WORKER,
+                            onClick = { selectedReviewFilter = ReviewFilterTab.WORKER },
+                            label = { Text("Work ($workReviewsCount)") },
+                            modifier = Modifier.testTag("reviews_filter_worker")
+                        )
+                        FilterChip(
+                            selected = selectedReviewFilter == ReviewFilterTab.CREATOR,
+                            onClick = { selectedReviewFilter = ReviewFilterTab.CREATOR },
+                            label = { Text("Task Creator ($creatorReviewsCount)") },
+                            modifier = Modifier.testTag("reviews_filter_creator")
+                        )
+                    }
+                }
             }
 
-            if (reviews.isEmpty()) {
+            if (filteredReviews.isEmpty()) {
                 item(key = "reviews_empty") {
                     Surface(
                         shape = RoundedCornerShape(20.dp),
@@ -355,7 +443,11 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Complete your first booked bounty to receive verified 5-star reviews and climb toward an Elite Trust Score.",
+                            text = when (selectedReviewFilter) {
+                                ReviewFilterTab.ALL -> "Complete tasks or post tasks to receive anonymous verified ratings for both your Work Rating and Task Creator Rating."
+                                ReviewFilterTab.WORKER -> "No Work Reviews yet. Complete a booked task to earn anonymous work feedback."
+                                ReviewFilterTab.CREATOR -> "No Task Creator Reviews yet. When a helper completes your task, they can rate their experience."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(16.dp)
@@ -363,7 +455,8 @@ fun ProfileScreen(
                     }
                 }
             } else {
-                items(reviews, key = { it.id }) { review ->
+                items(filteredReviews, key = { it.id }) { review ->
+                    val isCreatorReview = review.reviewRoleEnum == ReviewRole.CREATOR
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -372,25 +465,42 @@ fun ProfileScreen(
                         modifier = Modifier
                             .animateItem()
                             .fillMaxWidth()
+                            .testTag("review_card_${review.id}")
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            // Show ONLY role badge + star rating (NO reviewer name or reviewer details)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = review.reviewerName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isCreatorReview) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    }
+                                ) {
+                                    Text(
+                                        text = review.reviewRoleEnum.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isCreatorReview) {
+                                            MaterialTheme.colorScheme.onSecondaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         Icons.Rounded.Star,
-                                        contentDescription = null,
+                                        contentDescription = "Rating ${review.rating} out of 5",
                                         tint = MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -398,15 +508,16 @@ fun ProfileScreen(
                                     Text(
                                         text = "${review.rating}.0",
                                         style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
                             Text(
                                 text = review.bountyTitle,
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             if (review.comment.isNotBlank()) {
                                 Text(
@@ -417,7 +528,10 @@ fun ProfileScreen(
                             }
                             if (review.tags.isNotEmpty()) {
                                 val statusColors = NearBidThemeTokens.statusColors
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
                                     review.tags.forEach { tag ->
                                         Surface(shape = CircleShape, color = statusColors.successContainer) {
                                             Text(
@@ -572,6 +686,76 @@ private fun StatPill(label: String, value: String, modifier: Modifier = Modifier
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.8f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RatingRoleCard(
+    title: String,
+    subtitle: String,
+    averageRating: Double,
+    reviewCount: Long,
+    statLine: String,
+    accentContainer: Color,
+    accentOnContainer: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = accentContainer
+            ) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accentOnContainer,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Star,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (averageRating > 0.0) String.format("%.1f", averageRating) else "New",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "($reviewCount)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = statLine,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }

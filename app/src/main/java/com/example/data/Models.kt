@@ -157,11 +157,20 @@ data class PublicProfile(
     val postedJobs: Long = 0L,
     val verifiedGoogle: Boolean = true,
     val lastReviewId: String? = null,
+    val creatorRatingSum: Double = 0.0,
+    val creatorReviewCount: Long = 0L,
+    val creatorTrustScore: Double = 75.0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    val averageRating: Double
+    val workerAverageRating: Double
         get() = if (reviewCount > 0L) ratingSum / reviewCount.toDouble() else 0.0
+
+    val averageRating: Double
+        get() = workerAverageRating
+
+    val creatorAverageRating: Double
+        get() = if (creatorReviewCount > 0L) creatorRatingSum / creatorReviewCount.toDouble() else 0.0
 }
 
 @Keep
@@ -183,6 +192,8 @@ data class Bounty(
     val requesterId: String = "",
     val requesterName: String = "",
     val requesterTrustScore: Double = 75.0,
+    val requesterRatingAvg: Double = 0.0,
+    val requesterReviewCount: Long = 0L,
     val title: String = "",
     val description: String = "",
     val category: String = ServiceCategory.CUSTOM.name,
@@ -250,6 +261,16 @@ data class Bid(
     val savingsAmount: Long get() = (bountyBudget - bidAmount).coerceAtLeast(0L)
 }
 
+enum class ReviewRole(val label: String) {
+    WORKER("Work Review"),
+    CREATOR("Task Creator Review");
+
+    companion object {
+        fun fromRaw(raw: String): ReviewRole =
+            entries.firstOrNull { it.name == raw } ?: WORKER
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class Review(
@@ -259,11 +280,15 @@ data class Review(
     val reviewerId: String = "",
     val reviewerName: String = "",
     val workerId: String = "",
+    val reviewRole: String = ReviewRole.WORKER.name,
     val rating: Long = 5L,
     val comment: String = "",
     val tags: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null
-)
+) {
+    val reviewRoleEnum: ReviewRole get() = ReviewRole.fromRaw(reviewRole)
+    val reviewedUserId: String get() = workerId
+}
 
 enum class NotificationType(val label: String) {
     NEW_BID("New Bid"),

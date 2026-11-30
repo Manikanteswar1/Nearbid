@@ -799,6 +799,147 @@ test("AppConfig: signed-in user can get appConfig/android; unauthenticated and a
   await assertFails(aliceDb.collection("appConfig").doc("android").delete());
 });
 
+test("Bidirectional reviews: accepted worker rates task creator separately from work rating", async () => {
+  const bountyId = "bounty_creator_review_1";
+  const created = pastDate(10000);
+  const now = pastDate(1000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("publicProfiles").doc(ALICE_UID).set({
+      ...makePublicProfile(ALICE_UID, "Alice", created),
+      ratingSum: 10.0,
+      reviewCount: 2,
+      completedJobs: 2,
+      postedJobs: 1,
+      trustScore: 92.0,
+      creatorRatingSum: 0.0,
+      creatorReviewCount: 0,
+      creatorTrustScore: 75.0,
+      lastReviewId: "",
+    });
+    await db.collection("publicProfiles").doc(BOB_UID).set({
+      ...makePublicProfile(BOB_UID, "Bob", created),
+      completedJobs: 1,
+      creatorRatingSum: 0.0,
+      creatorReviewCount: 0,
+      creatorTrustScore: 75.0,
+      lastReviewId: "",
+    });
+    await db.collection("bounties").doc(bountyId).set({
+      ...makeBounty(ALICE_UID, created),
+      requesterRatingAvg: 0.0,
+      requesterReviewCount: 0,
+      title: "Deep kitchen cleanup",
+      description: "Clean kitchen counters and stove",
+      category: "CLEANING",
+      budgetAmount: 800,
+      lowestBidAmount: 700,
+      bidCount: 1,
+      slotsTotal: 1,
+      slotsFilled: 1,
+      acceptedBidderIds: [BOB_UID],
+      status: "COMPLETED",
+      workPhase: "FINISHED",
+      agreedAmount: 700,
+    });
+  });
+
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const carolDb = testEnv.authenticatedContext(CAROL_UID).firestore();
+  const creatorReviewId = `${bountyId}_creator_${BOB_UID}`;
+
+  // Non-accepted user (Carol) cannot rate the task creator
+  await assertFails(
+    carolDb.collection("reviews").doc(`${bountyId}_creator_${CAROL_UID}`).set({
+      bountyId,
+      bountyTitle: "Deep kitchen cleanup",
+      reviewerId: CAROL_UID,
+      reviewerName: "Anonymous",
+      workerId: ALICE_UID,
+      reviewRole: "CREATOR",
+      rating: 5,
+      comment: "Unauthorized review",
+      tags: [],
+      createdAt: now,
+    })
+  );
+
+  // Accepted worker (Bob) cannot tamper with Alice's WORK rating fields when submitting a CREATOR review
+  {
+    const badBatch = bobDb.batch();
+    badBatch.set(bobDb.collection("reviews").doc(creatorReviewId), {
+      bountyId,
+      bountyTitle: "Deep kitchen cleanup",
+      reviewerId: BOB_UID,
+      reviewerName: "Anonymous",
+      workerId: ALICE_UID,
+      reviewRole: "CREATOR",
+      rating: 5,
+      comment: "Great instructions",
+      tags: ["Clear Instructions"],
+      createdAt: now,
+    });
+    badBatch.update(bobDb.collection("publicProfiles").doc(ALICE_UID), {
+      ratingSum: 15.0,
+      reviewCount: 3,
+      lastReviewId: creatorReviewId,
+      updatedAt: now,
+    });
+    await assertFails(badBatch.commit());
+  }
+
+  // Accepted worker (Bob) atomically creates CREATOR review and updates ONLY creator rating fields on Alice's profile
+  {
+    const goodBatch = bobDb.batch();
+    goodBatch.set(bobDb.collection("reviews").doc(creatorReviewId), {
+      bountyId,
+      bountyTitle: "Deep kitchen cleanup",
+      reviewerId: BOB_UID,
+      reviewerName: "Anonymous",
+      workerId: ALICE_UID,
+      reviewRole: "CREATOR",
+      rating: 4,
+      comment: "Very polite and paid immediately after finish OTP.",
+      tags: ["Prompt Payment", "Respectful"],
+      createdAt: now,
+    });
+    goodBatch.update(bobDb.collection("publicProfiles").doc(ALICE_UID), {
+      creatorRatingSum: 4.0,
+      creatorReviewCount: 1,
+      creatorTrustScore: 80.0,
+      lastReviewId: creatorReviewId,
+      updatedAt: now,
+    });
+    await assertSucceeds(goodBatch.commit());
+  }
+
+  // Verify Alice's Work Rating stayed intact (10.0 / 2) while Creator Rating updated independently (4.0 / 1)
+  const aliceSnap = await assertSucceeds(bobDb.collection("publicProfiles").doc(ALICE_UID).get());
+  const aliceData = aliceSnap.data();
+  if (aliceData.ratingSum !== 10.0 || aliceData.reviewCount !== 2) {
+    throw new Error(`Work rating was unexpectedly altered: ${aliceData.ratingSum}/${aliceData.reviewCount}`);
+  }
+  if (aliceData.creatorRatingSum !== 4.0 || aliceData.creatorReviewCount !== 1) {
+    throw new Error(`Creator rating not updated: ${aliceData.creatorRatingSum}/${aliceData.creatorReviewCount}`);
+  }
+
+  // Duplicate creator review by Bob is rejected (reviews are immutable)
+  await assertFails(
+    bobDb.collection("reviews").doc(creatorReviewId).set({
+      bountyId,
+      bountyTitle: "Deep kitchen cleanup",
+      reviewerId: BOB_UID,
+      reviewerName: "Anonymous",
+      workerId: ALICE_UID,
+      reviewRole: "CREATOR",
+      rating: 5,
+      comment: "Duplicate attempt",
+      tags: [],
+      createdAt: now,
+    })
+  );
+});
+
 
 
 

@@ -701,7 +701,7 @@ fun BidComparisonCard(
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = String.format("%.1f", bid.bidderRatingAvg),
+                                    text = "${String.format("%.1f", bid.bidderRatingAvg)} Work",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface

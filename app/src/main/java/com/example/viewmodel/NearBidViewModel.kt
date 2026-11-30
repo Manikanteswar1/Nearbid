@@ -771,10 +771,35 @@ class NearBidViewModel(
             )
             _isBusy.value = false
             result.onSuccess {
-                _snackbarMessage.value = "Review submitted & worker trust score updated!"
+                _snackbarMessage.value = "Work review submitted! Helper's work rating updated."
                 onSuccess()
             }.onFailure { err ->
                 _snackbarMessage.value = err.message ?: "Could not submit review."
+            }
+        }
+    }
+
+    fun submitCreatorReview(
+        bounty: Bounty,
+        rating: Long,
+        comment: String,
+        tags: List<String>,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.submitCreatorReview(
+                bounty = bounty,
+                rating = rating,
+                comment = comment,
+                tags = tags
+            )
+            _isBusy.value = false
+            result.onSuccess {
+                _snackbarMessage.value = "Review submitted! Task creator's rating updated."
+                onSuccess()
+            }.onFailure { err ->
+                _snackbarMessage.value = err.message ?: "Could not submit creator review."
             }
         }
     }

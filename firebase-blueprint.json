@@ -53,6 +53,18 @@
           "type": "string",
           "description": "Optional ID of the latest review document that atomically updated trust metrics"
         },
+        "creatorRatingSum": {
+          "type": "number",
+          "description": "Cumulative sum of star ratings received as a task creator"
+        },
+        "creatorReviewCount": {
+          "type": "integer",
+          "description": "Total number of verified task creator reviews received"
+        },
+        "creatorTrustScore": {
+          "type": "number",
+          "description": "Computed task creator trust score from 0 to 100 separate from work rating"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -134,7 +146,15 @@
         },
         "requesterTrustScore": {
           "type": "number",
-          "description": "Trust score of the requester at posting time"
+          "description": "Task creator trust score at posting time"
+        },
+        "requesterRatingAvg": {
+          "type": "number",
+          "description": "Average star rating received as a task creator (0 to 5)"
+        },
+        "requesterReviewCount": {
+          "type": "integer",
+          "description": "Number of verified task creator reviews at posting time"
         },
         "title": {
           "type": "string",
@@ -434,11 +454,19 @@
         },
         "reviewerName": {
           "type": "string",
-          "description": "Display name of the requester"
+          "description": "Anonymized label (reviewer identity is hidden in UI)"
         },
         "workerId": {
           "type": "string",
-          "description": "UID of the accepted worker being rated"
+          "description": "UID of the reviewed recipient (worker for WORKER review, task creator for CREATOR review)"
+        },
+        "reviewRole": {
+          "type": "string",
+          "enum": [
+            "WORKER",
+            "CREATOR"
+          ],
+          "description": "Whether this review rates work performance (WORKER) or task creator experience (CREATOR)"
         },
         "rating": {
           "type": "integer",

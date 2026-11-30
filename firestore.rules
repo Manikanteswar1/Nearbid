@@ -57,6 +57,10 @@ service cloud.firestore {
       return code is string && (code == '' || code.matches('^[0-9]{4}$'));
     }
 
+    function isValidReviewRole(role) {
+      return role in ['WORKER', 'CREATOR'];
+    }
+
     function isValidLat(lat) {
       return (lat is float || lat is int) && lat >= -90.0 && lat <= 90.0;
     }
@@ -76,7 +80,9 @@ service cloud.firestore {
              data.keys().hasOnly([
                'userId', 'displayName', 'bio', 'skills', 'cityArea',
                'trustScore', 'ratingSum', 'reviewCount', 'completedJobs',
-               'postedJobs', 'verifiedGoogle', 'lastReviewId', 'createdAt', 'updatedAt'
+               'postedJobs', 'verifiedGoogle', 'lastReviewId',
+               'creatorRatingSum', 'creatorReviewCount', 'creatorTrustScore',
+               'createdAt', 'updatedAt'
              ]) &&
              isValidId(data.userId) &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
@@ -91,6 +97,9 @@ service cloud.firestore {
              data.postedJobs is int && data.postedJobs >= 0 && data.postedJobs <= 100000 &&
              data.verifiedGoogle is bool &&
              (!('lastReviewId' in data) || (data.lastReviewId is string && isValidId(data.lastReviewId))) &&
+             (!('creatorRatingSum' in data) || ((data.creatorRatingSum is float || data.creatorRatingSum is int) && data.creatorRatingSum >= 0 && data.creatorRatingSum <= 500000)) &&
+             (!('creatorReviewCount' in data) || (data.creatorReviewCount is int && data.creatorReviewCount >= 0 && data.creatorReviewCount <= 100000)) &&
+             (!('creatorTrustScore' in data) || ((data.creatorTrustScore is float || data.creatorTrustScore is int) && data.creatorTrustScore >= 0 && data.creatorTrustScore <= 100)) &&
              data.createdAt is timestamp && data.createdAt <= request.time &&
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -109,6 +118,7 @@ service cloud.firestore {
     function isValidBounty(data) {
       return data.keys().hasOnly([
                'requesterId', 'requesterName', 'requesterTrustScore',
+               'requesterRatingAvg', 'requesterReviewCount',
                'title', 'description', 'category', 'budgetAmount',
                'slotsTotal', 'slotsFilled', 'scheduledSlot', 'areaName',
                'latitude', 'longitude', 'status', 'bidCount', 'lowestBidAmount',
@@ -120,6 +130,8 @@ service cloud.firestore {
              isValidId(data.requesterId) &&
              data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 60 &&
              (data.requesterTrustScore is float || data.requesterTrustScore is int) && data.requesterTrustScore >= 0 && data.requesterTrustScore <= 100 &&
+             (!('requesterRatingAvg' in data) || ((data.requesterRatingAvg is float || data.requesterRatingAvg is int) && data.requesterRatingAvg >= 0 && data.requesterRatingAvg <= 5)) &&
+             (!('requesterReviewCount' in data) || (data.requesterReviewCount is int && data.requesterReviewCount >= 0 && data.requesterReviewCount <= 100000)) &&
              data.title is string && data.title.size() >= 3 && data.title.size() <= 100 &&
              data.description is string && data.description.size() >= 5 && data.description.size() <= 600 &&
              isValidCategory(data.category) &&
@@ -337,7 +349,7 @@ service cloud.firestore {
              ]) &&
              data.keys().hasOnly([
                'bountyId', 'bountyTitle', 'reviewerId', 'reviewerName',
-               'workerId', 'rating', 'comment', 'tags', 'createdAt'
+               'workerId', 'reviewRole', 'rating', 'comment', 'tags', 'createdAt'
              ]) &&
              isValidId(data.bountyId) &&
              data.bountyTitle is string && data.bountyTitle.size() >= 1 && data.bountyTitle.size() <= 100 &&
@@ -345,6 +357,7 @@ service cloud.firestore {
              data.reviewerName is string && data.reviewerName.size() >= 1 && data.reviewerName.size() <= 60 &&
              isValidId(data.workerId) &&
              data.reviewerId != data.workerId &&
+             (!('reviewRole' in data) || isValidReviewRole(data.reviewRole)) &&
              data.rating is int && data.rating >= 1 && data.rating <= 5 &&
              data.comment is string && data.comment.size() <= 400 &&
              data.tags is list && data.tags.size() <= 5 &&
@@ -417,6 +430,9 @@ service cloud.firestore {
                        incoming().reviewCount == 0 &&
                        incoming().completedJobs == 0 &&
                        incoming().postedJobs == 0 &&
+                       (!('creatorRatingSum' in incoming()) || incoming().creatorRatingSum == 0) &&
+                       (!('creatorReviewCount' in incoming()) || incoming().creatorReviewCount == 0) &&
+                       (!('creatorTrustScore' in incoming()) || incoming().creatorTrustScore == 75) &&
                        !('lastReviewId' in incoming());
 
       allow update: if isSignedIn() &&
@@ -432,7 +448,7 @@ service cloud.firestore {
                            incoming().postedJobs >= existing().postedJobs &&
                            incoming().postedJobs <= existing().postedJobs + 1
                          ) ||
-                         // Action B: Verified requester atomically updates worker trust score alongside a new review
+                         // Action B: Verified requester atomically updates worker rating & trust score alongside a WORKER review
                          (
                            request.auth.uid != userId &&
                            incoming().diff(existing()).affectedKeys().hasOnly(['trustScore', 'ratingSum', 'reviewCount', 'completedJobs', 'lastReviewId', 'updatedAt']) &&
@@ -443,7 +459,21 @@ service cloud.firestore {
                            incoming().ratingSum <= existing().ratingSum + 5 &&
                            existsAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)) &&
                            getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.workerId == userId &&
-                           getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.reviewerId == request.auth.uid
+                           getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.reviewerId == request.auth.uid &&
+                           getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.get('reviewRole', 'WORKER') == 'WORKER'
+                         ) ||
+                         // Action C: Verified accepted worker atomically updates task creator rating alongside a CREATOR review
+                         (
+                           request.auth.uid != userId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['creatorRatingSum', 'creatorReviewCount', 'creatorTrustScore', 'lastReviewId', 'updatedAt']) &&
+                           'lastReviewId' in incoming() &&
+                           incoming().creatorReviewCount == existing().get('creatorReviewCount', 0) + 1 &&
+                           incoming().creatorRatingSum >= existing().get('creatorRatingSum', 0) + 1 &&
+                           incoming().creatorRatingSum <= existing().get('creatorRatingSum', 0) + 5 &&
+                           existsAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)) &&
+                           getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.workerId == userId &&
+                           getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.reviewerId == request.auth.uid &&
+                           getAfter(/databases/$(database)/documents/reviews/$(incoming().lastReviewId)).data.get('reviewRole', 'WORKER') == 'CREATOR'
                          )
                        );
 
@@ -575,11 +605,23 @@ service cloud.firestore {
                        isValidId(reviewId) &&
                        isValidReview(incoming()) &&
                        incoming().reviewerId == request.auth.uid &&
-                       reviewId == (incoming().bountyId + '_' + incoming().workerId) &&
                        exists(/databases/$(database)/documents/bounties/$(incoming().bountyId)) &&
-                       get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.requesterId == request.auth.uid &&
-                       get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.status == 'COMPLETED' &&
-                       incoming().workerId in get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.acceptedBidderIds;
+                       get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.status == 'COMPLETED' && (
+                         // Requester rates an accepted worker (Work Rating)
+                         (
+                           incoming().get('reviewRole', 'WORKER') == 'WORKER' &&
+                           reviewId == (incoming().bountyId + '_' + incoming().workerId) &&
+                           get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.requesterId == request.auth.uid &&
+                           incoming().workerId in get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.acceptedBidderIds
+                         ) ||
+                         // Accepted worker rates the task creator (Task Creator Rating)
+                         (
+                           incoming().get('reviewRole', 'WORKER') == 'CREATOR' &&
+                           reviewId == (incoming().bountyId + '_creator_' + request.auth.uid) &&
+                           request.auth.uid in get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.acceptedBidderIds &&
+                           incoming().workerId == get(/databases/$(database)/documents/bounties/$(incoming().bountyId)).data.requesterId
+                         )
+                       );
 
       allow update, delete: if false;
     }

@@ -15,9 +15,11 @@ import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.view.MotionEvent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,13 +28,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Directions
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -227,8 +233,11 @@ fun NearbyMapView(
             geocodedBounties.firstOrNull()?.id ?: bounties.firstOrNull()?.id
         )
     }
+    var showTasksCarousel by remember { mutableStateOf(true) }
     var mapStyle by remember { mutableStateOf(OsmMapStyle.STREET) }
     var hasAutoCenteredOnUser by remember { mutableStateOf(false) }
+    var hasAutoFittedPins by remember { mutableStateOf(false) }
+    val tasksListState = rememberLazyListState()
 
     val latestTouchCallback by rememberUpdatedState(onMapTouchStateChanged)
 
@@ -315,12 +324,12 @@ fun NearbyMapView(
         }
     }
 
-    val selectedBounty = remember(selectedBountyId, bounties) {
-        bounties.firstOrNull { it.id == selectedBountyId }
-    }
-    val selectedDistanceKm = remember(selectedBounty, locationState) {
-        selectedBounty?.let {
-            GeoUtils.distanceKm(locationState.latitude, locationState.longitude, it.latitude, it.longitude)
+    // Keep horizontal nearby-tasks carousel synced whenever a pin is tapped on the map
+    LaunchedEffect(selectedBountyId, bounties) {
+        val targetId = selectedBountyId ?: return@LaunchedEffect
+        val idx = bounties.indexOfFirst { it.id == targetId }
+        if (idx >= 0) {
+            runCatching { tasksListState.animateScrollToItem(idx) }
         }
     }
 
@@ -338,11 +347,11 @@ fun NearbyMapView(
         val density = context.resources.displayMetrics.density
         mapView.overlays.clear()
 
-        // 1. Tap empty map space to dismiss bottom card
+        // 1. Tap empty map space to toggle the bottom nearby tasks carousel
         mapView.overlays.add(
             MapEventsOverlay(object : MapEventsReceiver {
                 override fun singleTapConfirmedHelper(p: GeoPoint?): Boolean {
-                    selectedBountyId = null
+                    showTasksCarousel = false
                     return true
                 }
 
@@ -423,6 +432,7 @@ fun NearbyMapView(
                 infoWindow = null
                 setOnMarkerClickListener { _, _ ->
                     selectedBountyId = bounty.id
+                    showTasksCarousel = true
                     mapView.controller.animateTo(pinPoint)
                     true
                 }
@@ -459,6 +469,14 @@ fun NearbyMapView(
                     mapView.controller.animateTo(DEFAULT_MAP_CENTER, 12.5, 550L)
                 }
             }
+        }
+    }
+
+    // Auto-fit all nearby task pins as soon as coordinates load so every pin is visible on map open
+    LaunchedEffect(geocodedBounties.size, userGeoPoint) {
+        if (!hasAutoFittedPins && geocodedBounties.isNotEmpty()) {
+            hasAutoFittedPins = true
+            mapView.post { fitAllPins() }
         }
     }
 
@@ -603,8 +621,101 @@ fun NearbyMapView(
                 }
             }
 
-            // OpenStreetMap attribution pill (required by OSM / CARTO open license)
-            if (selectedBounty == null) {
+            // Bottom Overlay: OSM Attribution + Collapsible All Nearby Tasks Carousel
+            if (bounties.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
+                        ) {
+                            Text(
+                                text = "${mapStyle.label} • ${mapStyle.attribution}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                            )
+                        }
+
+                        Surface(
+                            onClick = { showTasksCarousel = !showTasksCarousel },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            shadowElevation = 3.dp,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.testTag("map_toggle_tasks_list")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Nearby Tasks (${bounties.size})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = if (showTasksCarousel) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                                    contentDescription = if (showTasksCarousel) "Hide nearby tasks list" else "Show nearby tasks list",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (showTasksCarousel) {
+                        LazyRow(
+                            state = tasksListState,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("map_nearby_tasks_carousel")
+                        ) {
+                            itemsIndexed(bounties, key = { _, b -> b.id }) { index, bounty ->
+                                val distKm = GeoUtils.distanceKm(
+                                    locationState.latitude,
+                                    locationState.longitude,
+                                    bounty.latitude,
+                                    bounty.longitude
+                                )
+                                val isSelected = bounty.id == selectedBountyId
+                                MapBountyCarouselCard(
+                                    bounty = bounty,
+                                    distanceKm = distKm,
+                                    positionIndex = index + 1,
+                                    totalCount = bounties.size,
+                                    isSelected = isSelected,
+                                    onFocusPin = {
+                                        selectedBountyId = bounty.id
+                                        val pinIdx = geocodedBounties.indexOfFirst { it.id == bounty.id }
+                                        if (pinIdx >= 0) {
+                                            val (pLat, pLng) = pinCoordinates[pinIdx]
+                                            mapView.controller.animateTo(GeoPoint(pLat, pLng), 15.0, 450L)
+                                        }
+                                    },
+                                    onOpenBounty = { onOpenBounty(bounty) }
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -619,45 +730,13 @@ fun NearbyMapView(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
                 }
-            }
-
-            // Bottom Selected Service Request Card
-            if (selectedBounty != null) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                        modifier = Modifier.align(Alignment.Start)
-                    ) {
-                        Text(
-                            text = "${mapStyle.label} • ${mapStyle.attribution}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
-                    MapSelectedBountyCard(
-                        bounty = selectedBounty,
-                        distanceKm = selectedDistanceKm,
-                        onDismiss = { selectedBountyId = null },
-                        onOpenBounty = { onOpenBounty(selectedBounty) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            } else if (bounties.isEmpty()) {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
                     shadowElevation = 3.dp,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(start = 16.dp, end = 16.dp, bottom = 36.dp)
+                        .padding(start = 16.dp, end = 16.dp, bottom = 38.dp)
                 ) {
                     Text(
                         text = "No open tasks in this radius yet. Switch to All Nearby or post a task!",
@@ -823,25 +902,35 @@ private fun createPricePinDrawable(
 }
 
 @Composable
-private fun MapSelectedBountyCard(
+private fun MapBountyCarouselCard(
     bounty: Bounty,
     distanceKm: Double?,
-    onDismiss: () -> Unit,
+    positionIndex: Int,
+    totalCount: Int,
+    isSelected: Boolean,
+    onFocusPin: () -> Unit,
     onOpenBounty: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val travelEst = GeoUtils.formatTravelEstimate(distanceKm)
     val hasTaskCoords = GeoUtils.hasValidCoordinates(bounty.latitude, bounty.longitude)
+    val statusColors = NearBidThemeTokens.statusColors
 
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.testTag("map_selected_card")
+        shadowElevation = if (isSelected) 8.dp else 4.dp,
+        border = BorderStroke(
+            width = if (isSelected) 2.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = modifier
+            .width(296.dp)
+            .clickable(onClick = onFocusPin)
+            .testTag("map_task_card_${bounty.id}")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -861,32 +950,38 @@ private fun MapSelectedBountyCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                     }
-                    val statusColors = NearBidThemeTokens.statusColors
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = statusColors.successContainer
+                        color = if (hasTaskCoords) statusColors.successContainer else MaterialTheme.colorScheme.surfaceVariant
                     ) {
                         Text(
-                            text = buildString {
-                                append(GeoUtils.formatDistance(distanceKm))
-                                if (travelEst != null) append(" • $travelEst")
+                            text = if (hasTaskCoords) {
+                                buildString {
+                                    append(GeoUtils.formatDistance(distanceKm))
+                                    if (travelEst != null) append(" • $travelEst")
+                                }
+                            } else {
+                                "Area only"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = statusColors.onSuccessContainer,
+                            color = if (hasTaskCoords) statusColors.onSuccessContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                     }
                 }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close preview", modifier = Modifier.size(18.dp))
-                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "$positionIndex/$totalCount",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(Modifier.height(6.dp))
@@ -899,8 +994,9 @@ private fun MapSelectedBountyCard(
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = bounty.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -909,11 +1005,11 @@ private fun MapSelectedBountyCard(
                             Icons.Rounded.LocationOn,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp)
+                            modifier = Modifier.size(13.dp)
                         )
-                        Spacer(Modifier.width(3.dp))
+                        Spacer(Modifier.width(2.dp))
                         Text(
-                            text = bounty.areaName,
+                            text = bounty.areaName.ifBlank { "Local area" },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -925,7 +1021,9 @@ private fun MapSelectedBountyCard(
                             text = "${bounty.bidCount} bid${if (bounty.bidCount == 1L) "" else "s"} • Best ${formatCurrency(bounty.lowestBidAmount)}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -953,13 +1051,13 @@ private fun MapSelectedBountyCard(
                                 }
                             },
                             modifier = Modifier
-                                .size(44.dp)
-                                .testTag("map_directions_button")
+                                .size(40.dp)
+                                .testTag("map_directions_button_${bounty.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Directions,
                                 contentDescription = "Open directions in map app",
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -967,14 +1065,15 @@ private fun MapSelectedBountyCard(
                     Button(
                         onClick = onOpenBounty,
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.testTag("map_open_bounty_button")
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.testTag("map_open_bounty_button_${bounty.id}")
                     ) {
                         Text(formatCurrency(bounty.budgetAmount), fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Icon(
                             Icons.AutoMirrored.Rounded.ArrowForward,
                             contentDescription = "Open task",
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
                     }
                 }

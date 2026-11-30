@@ -259,6 +259,9 @@ class NearBidRepository(
                     "completedJobs" to 0L,
                     "postedJobs" to 0L,
                     "verifiedGoogle" to true,
+                    "creatorRatingSum" to 0.0,
+                    "creatorReviewCount" to 0L,
+                    "creatorTrustScore" to 75.0,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -334,6 +337,9 @@ class NearBidRepository(
                         "completedJobs" to 0L,
                         "postedJobs" to 0L,
                         "verifiedGoogle" to true,
+                        "creatorRatingSum" to 0.0,
+                        "creatorReviewCount" to 0L,
+                        "creatorTrustScore" to 75.0,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -381,7 +387,9 @@ class NearBidRepository(
             val safeLat = latitude.coerceIn(-90.0, 90.0)
             val safeLng = longitude.coerceIn(-180.0, 180.0)
             val requesterName = (requesterProfile?.displayName?.ifBlank { null } ?: fallbackName.ifBlank { "Member" }).take(60)
-            val requesterTrust = (requesterProfile?.trustScore ?: 75.0).coerceIn(0.0, 100.0)
+            val requesterTrust = (requesterProfile?.creatorTrustScore ?: 75.0).coerceIn(0.0, 100.0)
+            val requesterRatingAvg = (requesterProfile?.creatorAverageRating ?: 0.0).coerceIn(0.0, 5.0)
+            val requesterReviewCount = (requesterProfile?.creatorReviewCount ?: 0L).coerceAtLeast(0L)
 
             val bountyRef = db.collection("bounties").document()
             docPath = bountyRef.path
@@ -389,6 +397,8 @@ class NearBidRepository(
                 "requesterId" to uid,
                 "requesterName" to requesterName,
                 "requesterTrustScore" to requesterTrust,
+                "requesterRatingAvg" to requesterRatingAvg,
+                "requesterReviewCount" to requesterReviewCount,
                 "title" to cleanTitle,
                 "description" to cleanDesc,
                 "category" to category.name,
@@ -1078,7 +1088,6 @@ class NearBidRepository(
 
             val cleanComment = comment.trim().take(400)
             val cleanTags = tags.map { it.trim().take(32) }.filter { it.isNotEmpty() }.distinct().take(5)
-            val safeReviewerName = reviewerName.trim().ifBlank { "Requester" }.take(60)
 
             val workerProfileRef = db.collection("publicProfiles").document(workerId)
             val workerSnap = workerProfileRef.get().await()
@@ -1092,8 +1101,9 @@ class NearBidRepository(
                 "bountyId" to bounty.id,
                 "bountyTitle" to bounty.title.take(100),
                 "reviewerId" to uid,
-                "reviewerName" to safeReviewerName,
+                "reviewerName" to "Anonymous",
                 "workerId" to workerId,
+                "reviewRole" to ReviewRole.WORKER.name,
                 "rating" to rating,
                 "comment" to cleanComment,
                 "tags" to cleanTags,
@@ -1130,10 +1140,96 @@ class NearBidRepository(
                 buildNotificationPayload(
                     recipientId = workerId,
                     senderId = uid,
-                    senderName = safeReviewerName,
+                    senderName = "Verified Member",
                     type = NotificationType.NEW_REVIEW,
-                    title = "You Got a $rating★ Review!",
-                    body = "$safeReviewerName rated your work on \"${bounty.title.take(50)}\". Your Trust Score is updated!",
+                    title = "You Got a $rating★ Work Review!",
+                    body = "A verified work review was added for \"${bounty.title.take(50)}\". Your Work Rating is updated!",
+                    bountyId = bounty.id
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitCreatorReview(
+        bounty: Bounty,
+        rating: Long,
+        comment: String,
+        tags: List<String>
+    ): Result<Unit> {
+        var docPath = "reviews"
+        return try {
+            val uid = requireUserId()
+            require(uid in bounty.acceptedBidderIds) { "Only an accepted worker can rate the task creator." }
+            require(bounty.requesterId != uid) { "You cannot review yourself." }
+            require(bounty.statusEnum == BountyStatus.COMPLETED) { "Task must be completed before rating the creator." }
+            require(rating in 1L..5L) { "Rating must be between 1 and 5 stars." }
+
+            val reviewId = "${bounty.id}_creator_$uid"
+            docPath = "reviews/$reviewId"
+            val cleanComment = comment.trim().take(400)
+            val cleanTags = tags.map { it.trim().take(32) }.filter { it.isNotEmpty() }.distinct().take(5)
+
+            val creatorProfileRef = db.collection("publicProfiles").document(bounty.requesterId)
+            val creatorSnap = creatorProfileRef.get().await()
+            val creatorProfile = creatorSnap.toObject(
+                PublicProfile::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            )
+
+            val reviewRef = db.collection("reviews").document(reviewId)
+            val reviewPayload = mapOf(
+                "bountyId" to bounty.id,
+                "bountyTitle" to bounty.title.take(100),
+                "reviewerId" to uid,
+                "reviewerName" to "Anonymous",
+                "workerId" to bounty.requesterId,
+                "reviewRole" to ReviewRole.CREATOR.name,
+                "rating" to rating,
+                "comment" to cleanComment,
+                "tags" to cleanTags,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+
+            val batch = db.batch()
+            batch.set(reviewRef, reviewPayload)
+
+            if (creatorProfile != null) {
+                val newCreatorRatingSum = creatorProfile.creatorRatingSum + rating.toDouble()
+                val newCreatorReviewCount = creatorProfile.creatorReviewCount + 1L
+                val newCreatorTrust = TrustScoreCalculator.compute(
+                    ratingSum = newCreatorRatingSum,
+                    reviewCount = newCreatorReviewCount,
+                    completedJobs = creatorProfile.postedJobs.coerceAtLeast(newCreatorReviewCount)
+                )
+                batch.update(
+                    creatorProfileRef,
+                    mapOf(
+                        "creatorRatingSum" to newCreatorRatingSum,
+                        "creatorReviewCount" to newCreatorReviewCount,
+                        "creatorTrustScore" to newCreatorTrust,
+                        "lastReviewId" to reviewId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+
+            val notifRef = db.collection("notifications").document()
+            batch.set(
+                notifRef,
+                buildNotificationPayload(
+                    recipientId = bounty.requesterId,
+                    senderId = uid,
+                    senderName = "Verified Member",
+                    type = NotificationType.NEW_REVIEW,
+                    title = "You Got a $rating★ Task Creator Review!",
+                    body = "A verified review was added for \"${bounty.title.take(50)}\". Your Task Creator Rating is updated!",
                     bountyId = bounty.id
                 )
             )

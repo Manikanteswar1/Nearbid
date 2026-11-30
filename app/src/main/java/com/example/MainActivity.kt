@@ -627,6 +627,9 @@ private fun NearBidAuthenticatedShell(
                         onSubmitReview = { workerId, rating, comment, tags ->
                             viewModel.submitReview(bounty, workerId, rating, comment, tags) {}
                         },
+                        onSubmitCreatorReview = { rating, comment, tags ->
+                            viewModel.submitCreatorReview(bounty, rating, comment, tags) {}
+                        },
                         snackbarHostState = snackbarHostState,
                         onBack = {
                             showPaymentPage = false

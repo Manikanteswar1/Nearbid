@@ -475,7 +475,7 @@ fun ExploreScreen(
                                 shape = CircleShape,
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
                                 modifier = Modifier.testTag("sort_chip_${mode.name.lowercase()}")
                             )
@@ -532,6 +532,46 @@ fun ExploreScreen(
                                         isFullScreen = false,
                                         onToggleFullScreen = { showFullScreenMap = true },
                                         onMapTouchStateChanged = { touching -> isInteractingWithMap = touching }
+                                    )
+                                }
+                            }
+                        }
+                        if (sortedBounties.isNotEmpty()) {
+                            item(key = "map_tasks_list_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    PulsingLiveDot(color = NearBidThemeTokens.statusColors.success, dotSize = 6.dp)
+                                    Text(
+                                        text = "All Nearby Tasks (${sortedBounties.size})",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            items(sortedBounties, key = { "map_list_${it.id}" }) { bounty ->
+                                val dist = GeoUtils.distanceKm(
+                                    locationState.latitude,
+                                    locationState.longitude,
+                                    bounty.latitude,
+                                    bounty.longitude
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                                ) {
+                                    BountyCard(
+                                        bounty = bounty,
+                                        distanceKm = dist,
+                                        isOwnPost = bounty.requesterId == currentUserId,
+                                        myBid = myBidsByBounty[bounty.id],
+                                        onClick = { onOpenBounty(bounty) }
                                     )
                                 }
                             }
