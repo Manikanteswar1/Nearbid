@@ -930,7 +930,7 @@ class NearBidRepository(
         }
     }
 
-    // --- MILESTONE & ESCROW PAYMENT TRACKING ---
+    // --- SIMPLE PAYMENT TRACKING ---
 
     suspend fun updatePaymentMilestone(
         bounty: Bounty,
@@ -943,9 +943,9 @@ class NearBidRepository(
         val docPath = "bounties/${bounty.id}"
         return try {
             val uid = requireUserId()
-            require(bounty.requesterId == uid) { "Only the task poster can update payment milestones." }
-            require(bounty.slotsFilled > 0L) { "Book a worker before locking escrow or releasing payment." }
-            require(bounty.paymentStatusEnum != PaymentStatus.CONFIRMED) { "Payment has already been confirmed by the worker." }
+            require(bounty.requesterId == uid) { "Only the task poster can update payment." }
+            require(bounty.slotsFilled > 0L) { "Select a helper before making a payment." }
+            require(bounty.paymentStatusEnum != PaymentStatus.CONFIRMED) { "Payment has already been confirmed by the helper." }
             require(nextStatus in listOf(PaymentStatus.ESCROW_HELD, PaymentStatus.ADVANCE_PAID, PaymentStatus.RELEASED)) {
                 "Unsupported payment state."
             }
@@ -965,16 +965,12 @@ class NearBidRepository(
             )
 
             val (notifTitle, notifBody) = when (nextStatus) {
-                PaymentStatus.ESCROW_HELD ->
-                    "Escrow Locked (${formatCurrency(bounty.effectiveAgreedAmount)})" to
-                        "$requesterName locked ${formatCurrency(bounty.effectiveAgreedAmount)} (${method.shortLabel}) for \"${bounty.title.take(45)}\"."
-                PaymentStatus.ADVANCE_PAID ->
-                    "Advance Milestone Paid (${formatCurrency(safeAdvance)})" to
-                        "$requesterName recorded ${formatCurrency(safeAdvance)} advance via ${method.shortLabel}."
                 PaymentStatus.RELEASED ->
-                    "Full Payment Released!" to
+                    "Payment Marked Paid (${formatCurrency(bounty.effectiveAgreedAmount)})" to
                         "$requesterName marked ${formatCurrency(bounty.effectiveAgreedAmount)} paid via ${method.shortLabel}. Tap to confirm receipt!"
-                else -> "Payment Updated" to "Payment status updated."
+                else ->
+                    "Payment Updated (${formatCurrency(bounty.effectiveAgreedAmount)})" to
+                        "$requesterName updated payment via ${method.shortLabel} for \"${bounty.title.take(45)}\"."
             }
 
             bounty.acceptedBidderIds.filter { it != uid }.forEach { workerId ->
@@ -1010,7 +1006,7 @@ class NearBidRepository(
         return try {
             val uid = requireUserId()
             require(uid in bounty.acceptedBidderIds) { "Only the selected helper can confirm payment receipt." }
-            require(bounty.paymentStatusEnum == PaymentStatus.RELEASED) { "Waiting for poster to release payment first." }
+            require(bounty.paymentStatusEnum == PaymentStatus.RELEASED) { "Waiting for task poster to mark payment as paid first." }
 
             val batch = db.batch()
             batch.update(

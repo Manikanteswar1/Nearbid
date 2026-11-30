@@ -84,10 +84,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutUser
+import com.example.data.BountyRules
 import com.example.data.LocationHelper
 import com.example.data.NearBidRepository
 import com.example.data.NotificationHelper
 import com.example.data.NotificationType
+import com.example.data.PaymentStatus
 import com.example.ui.ActiveChatSession
 import com.example.ui.ActivityScreen
 import com.example.ui.AuthScreen
@@ -98,6 +100,7 @@ import com.example.ui.NotificationsScreen
 import com.example.ui.PostBountyScreen
 import com.example.ui.ProfileScreen
 import com.example.ui.QuickChatScreen
+import com.example.ui.SimplePaymentScreen
 import com.example.ui.theme.NearBidTheme
 import com.example.viewmodel.NearBidViewModel
 import com.example.viewmodel.UiState
@@ -134,6 +137,7 @@ private enum class MainTab(
 private enum class ShellLayer {
     MAIN,
     BOUNTY_DETAIL,
+    PAYMENT,
     POST_BOUNTY,
     NOTIFICATIONS,
     QUICK_CHAT
@@ -331,6 +335,7 @@ private fun NearBidAuthenticatedShell(
     var showPostBounty by rememberSaveable { mutableStateOf(false) }
     var showNotifications by rememberSaveable { mutableStateOf(false) }
     var selectedBountyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showPaymentPage by rememberSaveable { mutableStateOf(false) }
     var activeChatSession by remember { mutableStateOf<ActiveChatSession?>(null) }
 
     val openBounties = (openBountiesState as? UiState.Success)?.data.orEmpty()
@@ -376,6 +381,7 @@ private fun NearBidAuthenticatedShell(
         activeChatSession != null -> ShellLayer.QUICK_CHAT
         showNotifications -> ShellLayer.NOTIFICATIONS
         showPostBounty -> ShellLayer.POST_BOUNTY
+        activeBounty != null && showPaymentPage -> ShellLayer.PAYMENT
         activeBounty != null -> ShellLayer.BOUNTY_DETAIL
         else -> ShellLayer.MAIN
     }
@@ -514,6 +520,33 @@ private fun NearBidAuthenticatedShell(
                 )
             }
 
+            ShellLayer.PAYMENT -> {
+                val bounty = activeBounty
+                if (bounty != null) {
+                    SimplePaymentScreen(
+                        bounty = bounty,
+                        isRequester = bounty.requesterId == currentUserId,
+                        isAcceptedWorker = currentUserId in bounty.acceptedBidderIds,
+                        isBusy = isBusy,
+                        onMarkPaid = { method, reference ->
+                            viewModel.updatePaymentMilestone(
+                                bounty = bounty,
+                                method = method,
+                                nextStatus = PaymentStatus.RELEASED,
+                                advanceAmount = 0L,
+                                reference = reference
+                            )
+                        },
+                        onConfirmReceipt = {
+                            viewModel.confirmPaymentReceived(bounty)
+                        },
+                        onShowMessage = viewModel::showMessage,
+                        snackbarHostState = snackbarHostState,
+                        onBack = { showPaymentPage = false }
+                    )
+                }
+            }
+
             ShellLayer.BOUNTY_DETAIL -> {
                 val bounty = activeBounty
                 if (bounty != null) {
@@ -526,6 +559,14 @@ private fun NearBidAuthenticatedShell(
                     val myBidForBounty = remember(myBids, bounty.id) {
                         myBids.firstOrNull { it.bountyId == bounty.id }
                     }
+                    val hasRequesterStartedChat = remember(allMessages, bounty.id, bounty.requesterId, currentUserId) {
+                        BountyRules.hasRequesterStartedChat(
+                            messages = allMessages,
+                            bountyId = bounty.id,
+                            requesterId = bounty.requesterId,
+                            bidderId = currentUserId
+                        )
+                    }
 
                     BountyDetailScreen(
                         bounty = bounty,
@@ -534,6 +575,7 @@ private fun NearBidAuthenticatedShell(
                         incomingBids = bountyIncomingBids,
                         myBid = myBidForBounty,
                         givenReviews = givenReviews,
+                        hasRequesterStartedChat = hasRequesterStartedChat,
                         bidSortMode = bidSortMode,
                         isBusy = isBusy,
                         onSelectBidSort = viewModel::selectBidSort,
@@ -562,25 +604,17 @@ private fun NearBidAuthenticatedShell(
                         onVerifyFinishOtp = { code ->
                             viewModel.verifyFinishOtp(bounty, code)
                         },
-                        onUpdatePaymentMilestone = { method, nextStatus, advanceAmount, reference ->
-                            viewModel.updatePaymentMilestone(
-                                bounty = bounty,
-                                method = method,
-                                nextStatus = nextStatus,
-                                advanceAmount = advanceAmount,
-                                reference = reference
-                            )
-                        },
-                        onConfirmPaymentReceived = {
-                            viewModel.confirmPaymentReceived(bounty)
-                        },
+                        onOpenPaymentPage = { showPaymentPage = true },
                         onCompleteBounty = { viewModel.completeBounty(bounty) },
-                        onCancelBounty = { viewModel.cancelBounty(bounty.id) },
+                        onCancelBounty = { viewModel.cancelBounty(bounty) },
                         onSubmitReview = { workerId, rating, comment, tags ->
                             viewModel.submitReview(bounty, workerId, rating, comment, tags) {}
                         },
                         snackbarHostState = snackbarHostState,
-                        onBack = { selectedBountyId = null }
+                        onBack = {
+                            showPaymentPage = false
+                            selectedBountyId = null
+                        }
                     )
                 }
             }

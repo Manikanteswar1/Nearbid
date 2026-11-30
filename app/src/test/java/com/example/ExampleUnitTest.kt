@@ -191,4 +191,70 @@ class ExampleUnitTest {
         )
         assertEquals(700L, com.example.data.LowestBidCalculator.computeTrueLowestFromBids(bids))
     }
+
+    @Test
+    fun bountyRules_gatesBidderChatAndCancelAfterWorkStarts() {
+        // Cancel allowed before work starts (OPEN or ASSIGNED with NOT_STARTED)
+        val openBounty = Bounty(id = "b1", status = BountyStatus.OPEN.name, workPhase = WorkPhase.NOT_STARTED.name)
+        val assignedNotStarted = Bounty(id = "b2", status = BountyStatus.ASSIGNED.name, workPhase = WorkPhase.NOT_STARTED.name)
+        assertTrue(com.example.data.BountyRules.canCancelBounty(openBounty))
+        assertTrue(com.example.data.BountyRules.canCancelBounty(assignedNotStarted))
+
+        // Cancel hidden/blocked once work starts via Start OTP or IN_PROGRESS / FINISHED
+        val startedByOtp = assignedNotStarted.copy(startOtpVerified = true)
+        val startedByPhase = assignedNotStarted.copy(workPhase = WorkPhase.IN_PROGRESS.name)
+        val completed = assignedNotStarted.copy(status = BountyStatus.COMPLETED.name, workPhase = WorkPhase.FINISHED.name)
+        assertFalse(com.example.data.BountyRules.canCancelBounty(startedByOtp))
+        assertFalse(com.example.data.BountyRules.canCancelBounty(startedByPhase))
+        assertFalse(com.example.data.BountyRules.canCancelBounty(completed))
+
+        // Bidder chat locked when unselected and poster hasn't messaged
+        assertFalse(
+            com.example.data.BountyRules.canBidderChat(
+                isAcceptedWorker = false,
+                myBidStatus = BidStatus.PENDING,
+                hasRequesterStartedChat = false
+            )
+        )
+        // Unlocked once selected
+        assertTrue(
+            com.example.data.BountyRules.canBidderChat(
+                isAcceptedWorker = true,
+                myBidStatus = BidStatus.ACCEPTED,
+                hasRequesterStartedChat = false
+            )
+        )
+        // Unlocked once poster starts chat even before selection
+        val msgs = listOf(
+            com.example.data.ChatMessage(
+                bountyId = "b1",
+                requesterId = "poster1",
+                bidderId = "bidder1",
+                senderId = "poster1",
+                text = "Hi, can you arrive by 5 PM?"
+            )
+        )
+        val started = com.example.data.BountyRules.hasRequesterStartedChat(
+            messages = msgs,
+            bountyId = "b1",
+            requesterId = "poster1",
+            bidderId = "bidder1"
+        )
+        assertTrue(started)
+        assertFalse(
+            com.example.data.BountyRules.hasRequesterStartedChat(
+                messages = msgs,
+                bountyId = "b1",
+                requesterId = "poster1",
+                bidderId = "otherBidder"
+            )
+        )
+        assertTrue(
+            com.example.data.BountyRules.canBidderChat(
+                isAcceptedWorker = false,
+                myBidStatus = BidStatus.PENDING,
+                hasRequesterStartedChat = started
+            )
+        )
+    }
 }

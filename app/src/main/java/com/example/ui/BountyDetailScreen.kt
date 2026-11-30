@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Gavel
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
@@ -71,10 +72,9 @@ import androidx.compose.ui.unit.dp
 import com.example.data.Bid
 import com.example.data.BidStatus
 import com.example.data.Bounty
+import com.example.data.BountyRules
 import com.example.data.BountyStatus
 import com.example.data.GeoUtils
-import com.example.data.PaymentMethod
-import com.example.data.PaymentStatus
 import com.example.data.Review
 import com.example.data.formatCurrency
 import com.example.ui.theme.DangerRed
@@ -93,6 +93,7 @@ fun BountyDetailScreen(
     incomingBids: List<Bid>,
     myBid: Bid?,
     givenReviews: List<Review>,
+    hasRequesterStartedChat: Boolean,
     bidSortMode: BidSortMode,
     isBusy: Boolean,
     onSelectBidSort: (BidSortMode) -> Unit,
@@ -104,13 +105,7 @@ fun BountyDetailScreen(
     onOpenChatWithUser: (otherUserId: String, otherUserName: String) -> Unit,
     onVerifyStartOtp: (code: String) -> Unit,
     onVerifyFinishOtp: (code: String) -> Unit,
-    onUpdatePaymentMilestone: (
-        method: PaymentMethod,
-        nextStatus: PaymentStatus,
-        advanceAmount: Long,
-        reference: String
-    ) -> Unit,
-    onConfirmPaymentReceived: () -> Unit,
+    onOpenPaymentPage: () -> Unit,
     onCompleteBounty: () -> Unit,
     onCancelBounty: () -> Unit,
     onSubmitReview: (workerId: String, rating: Long, comment: String, tags: List<String>) -> Unit,
@@ -122,6 +117,12 @@ fun BountyDetailScreen(
     val context = LocalContext.current
     val isRequester = bounty.requesterId == currentUserId
     val isAcceptedWorker = currentUserId in bounty.acceptedBidderIds
+    val canCancel = BountyRules.canCancelBounty(bounty)
+    val canBidderChat = BountyRules.canBidderChat(
+        isAcceptedWorker = isAcceptedWorker,
+        myBidStatus = myBid?.statusEnum,
+        hasRequesterStartedChat = hasRequesterStartedChat
+    )
     val hasTaskCoords = GeoUtils.hasValidCoordinates(bounty.latitude, bounty.longitude)
     val distanceKm = GeoUtils.distanceKm(
         locationState.latitude,
@@ -399,7 +400,7 @@ fun BountyDetailScreen(
                     }
                 }
 
-                // --- 4-DIGIT OTP HANDSHAKE & MILESTONE/ESCROW TRACKER (FOR BOOKED TASKS) ---
+                // --- 4-DIGIT OTP HANDSHAKE & SIMPLE PAYMENT CARD (FOR BOOKED TASKS) ---
                 if ((isRequester || isAcceptedWorker) && bounty.acceptedBidderIds.isNotEmpty()) {
                     item(key = "otp_handshake") {
                         OtpHandshakeCard(
@@ -411,14 +412,12 @@ fun BountyDetailScreen(
                             onVerifyFinishOtp = onVerifyFinishOtp
                         )
                     }
-                    item(key = "milestone_escrow") {
-                        MilestoneEscrowCard(
+                    item(key = "simple_payment") {
+                        SimplePaymentSummaryCard(
                             bounty = bounty,
                             isRequester = isRequester,
                             isAcceptedWorker = isAcceptedWorker,
-                            isBusy = isBusy,
-                            onUpdateMilestone = onUpdatePaymentMilestone,
-                            onConfirmReceipt = onConfirmPaymentReceived
+                            onOpenPaymentPage = onOpenPaymentPage
                         )
                     }
                 }
@@ -462,14 +461,15 @@ fun BountyDetailScreen(
                         }
                     }
 
-                    // Completion / Cancellation Controls
-                    if (bounty.statusEnum == BountyStatus.ASSIGNED || bounty.statusEnum == BountyStatus.OPEN) {
+                    // Completion / Cancellation Controls (Cancel is hidden once work has started)
+                    val canMarkComplete = bounty.statusEnum == BountyStatus.ASSIGNED
+                    if (canMarkComplete || canCancel) {
                         item {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (bounty.statusEnum == BountyStatus.ASSIGNED) {
+                                if (canMarkComplete) {
                                     Button(
                                         onClick = onCompleteBounty,
                                         enabled = !isBusy,
@@ -484,17 +484,19 @@ fun BountyDetailScreen(
                                         Text("Mark Completed", fontWeight = FontWeight.Bold)
                                     }
                                 }
-                                OutlinedButton(
-                                    onClick = { showCancelConfirmDialog = true },
-                                    enabled = !isBusy,
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .height(50.dp)
-                                        .testTag("cancel_bounty_button")
-                                ) {
-                                    Icon(Icons.Rounded.Cancel, contentDescription = null)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Cancel")
+                                if (canCancel) {
+                                    OutlinedButton(
+                                        onClick = { showCancelConfirmDialog = true },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .height(50.dp)
+                                            .testTag("cancel_bounty_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Cancel, contentDescription = null)
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Cancel")
+                                    }
                                 }
                             }
                         }
@@ -652,20 +654,49 @@ fun BountyDetailScreen(
                 } else {
                     // --- WORKER / BIDDER VIEW ---
                     item {
-                        OutlinedButton(
-                            onClick = { onOpenChatWithUser(bounty.requesterId, bounty.requesterName) },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("chat_with_poster_button")
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Quick Chat with ${bounty.requesterName}",
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (canBidderChat) {
+                            OutlinedButton(
+                                onClick = { onOpenChatWithUser(bounty.requesterId, bounty.requesterName) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("chat_with_poster_button")
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.Chat, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Quick Chat with ${bounty.requesterName}",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("chat_locked_notice")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = "Chat unlocks once you're selected or ${bounty.requesterName} messages you first.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                     item {
@@ -727,7 +758,7 @@ fun BountyDetailScreen(
         )
     }
 
-    if (showCancelConfirmDialog) {
+    if (showCancelConfirmDialog && canCancel) {
         AlertDialog(
             onDismissRequest = { showCancelConfirmDialog = false },
             title = { Text("Cancel This Request?") },

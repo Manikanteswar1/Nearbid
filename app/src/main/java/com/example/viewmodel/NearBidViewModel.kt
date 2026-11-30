@@ -500,7 +500,7 @@ class NearBidViewModel(
             val result = repository.completeBounty(bounty, myName)
             _isBusy.value = false
             result.onSuccess {
-                _snackbarMessage.value = "Task marked completed! Release payment & rate your helper."
+                _snackbarMessage.value = "Task marked completed! You can now settle payment & rate your helper."
             }.onFailure { err ->
                 _snackbarMessage.value = err.message ?: "Could not complete task."
             }
@@ -561,9 +561,7 @@ class NearBidViewModel(
             _isBusy.value = false
             result.onSuccess {
                 _snackbarMessage.value = when (nextStatus) {
-                    PaymentStatus.ESCROW_HELD -> "Escrow commitment locked for ${method.shortLabel}!"
-                    PaymentStatus.ADVANCE_PAID -> "Advance milestone recorded!"
-                    PaymentStatus.RELEASED -> "Full payment released! Helper can now confirm receipt."
+                    PaymentStatus.RELEASED -> "Payment marked as paid! Waiting for helper to confirm."
                     else -> "Payment updated!"
                 }
             }.onFailure { err ->
@@ -580,7 +578,7 @@ class NearBidViewModel(
             val result = repository.confirmPaymentReceived(bounty, myName)
             _isBusy.value = false
             result.onSuccess {
-                _snackbarMessage.value = "Payment receipt confirmed! Digital receipt saved."
+                _snackbarMessage.value = "Payment confirmed! Receipt saved."
             }.onFailure { err ->
                 _snackbarMessage.value = err.message ?: "Could not confirm payment."
             }
@@ -646,6 +644,24 @@ class NearBidViewModel(
         text: String,
         onSent: () -> Unit = {}
     ) {
+        if (currentUserId == bidderId && currentUserId != requesterId) {
+            val existingMessages = (messagesState.value as? UiState.Success)?.data.orEmpty()
+            val assignedBounties = (myAssignedBountiesState.value as? UiState.Success)?.data.orEmpty()
+            val myBidsList = (myBidsState.value as? UiState.Success)?.data.orEmpty()
+            val isAccepted = assignedBounties.any { it.id == bountyId && currentUserId in it.acceptedBidderIds }
+            val myBidStatus = myBidsList.firstOrNull { it.bountyId == bountyId }?.statusEnum
+            val requesterStarted = com.example.data.BountyRules.hasRequesterStartedChat(
+                messages = existingMessages,
+                bountyId = bountyId,
+                requesterId = requesterId,
+                bidderId = bidderId
+            )
+            if (!com.example.data.BountyRules.canBidderChat(isAccepted, myBidStatus, requesterStarted)) {
+                _snackbarMessage.value = "Chat opens once you're selected or the task poster messages you first."
+                return
+            }
+        }
+
         viewModelScope.launch {
             _isBusy.value = true
             val myName = (myProfileState.value as? UiState.Success)?.data?.displayName?.ifBlank { null }
@@ -691,15 +707,19 @@ class NearBidViewModel(
             .sortedByDescending { it.lastMessageTime ?: Timestamp(0, 0) }
     }
 
-    fun cancelBounty(bountyId: String) {
+    fun cancelBounty(bounty: Bounty) {
+        if (!com.example.data.BountyRules.canCancelBounty(bounty)) {
+            _snackbarMessage.value = "Work has already started, so this task can no longer be cancelled."
+            return
+        }
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.cancelBounty(bountyId)
+            val result = repository.cancelBounty(bounty.id)
             _isBusy.value = false
             result.onSuccess {
-                _snackbarMessage.value = "Bounty cancelled."
+                _snackbarMessage.value = "Task cancelled."
             }.onFailure { err ->
-                _snackbarMessage.value = err.message ?: "Could not cancel bounty."
+                _snackbarMessage.value = err.message ?: "Could not cancel task."
             }
         }
     }

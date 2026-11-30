@@ -129,11 +129,11 @@ enum class PaymentMethod(val label: String, val shortLabel: String) {
 }
 
 enum class PaymentStatus(val label: String, val stepIndex: Int) {
-    UNFUNDED("Escrow Not Locked", 0),
-    ESCROW_HELD("Escrow Locked", 1),
-    ADVANCE_PAID("Advance Milestone Paid", 2),
-    RELEASED("Full Payment Released", 3),
-    CONFIRMED("Receipt Confirmed", 4);
+    UNFUNDED("Payment Pending", 0),
+    ESCROW_HELD("Payment Pending", 1),
+    ADVANCE_PAID("Payment Pending", 2),
+    RELEASED("Paid • Waiting Confirmation", 3),
+    CONFIRMED("Paid & Confirmed", 4);
 
     companion object {
         fun fromRaw(raw: String): PaymentStatus =
@@ -383,6 +383,56 @@ object LowestBidCalculator {
                     it.bidAmount > 0L
             }
             .minOfOrNull { it.bidAmount } ?: 0L
+    }
+}
+
+object BountyRules {
+    /**
+     * Returns true once work has begun on a task (either Start OTP verified, Finish OTP verified,
+     * or workPhase moved beyond NOT_STARTED).
+     */
+    fun hasWorkStarted(bounty: Bounty): Boolean {
+        return bounty.startOtpVerified ||
+            bounty.finishOtpVerified ||
+            bounty.workPhaseEnum != WorkPhase.NOT_STARTED
+    }
+
+    /**
+     * A task can be cancelled only while it is OPEN or ASSIGNED and work has NOT started yet.
+     */
+    fun canCancelBounty(bounty: Bounty): Boolean {
+        return (bounty.statusEnum == BountyStatus.OPEN || bounty.statusEnum == BountyStatus.ASSIGNED) &&
+            !hasWorkStarted(bounty)
+    }
+
+    /**
+     * Returns true if the task poster (requester) has already sent at least one message
+     * to this specific bidder in this bounty's thread.
+     */
+    fun hasRequesterStartedChat(
+        messages: List<ChatMessage>,
+        bountyId: String,
+        requesterId: String,
+        bidderId: String
+    ): Boolean {
+        if (bountyId.isBlank() || requesterId.isBlank() || bidderId.isBlank()) return false
+        return messages.any { msg ->
+            msg.bountyId == bountyId &&
+                msg.bidderId == bidderId &&
+                msg.senderId == requesterId
+        }
+    }
+
+    /**
+     * A bidder can open or send messages in chat only after they are selected/accepted
+     * OR after the task poster has initiated the chat.
+     */
+    fun canBidderChat(
+        isAcceptedWorker: Boolean,
+        myBidStatus: BidStatus?,
+        hasRequesterStartedChat: Boolean
+    ): Boolean {
+        return isAcceptedWorker || myBidStatus == BidStatus.ACCEPTED || hasRequesterStartedChat
     }
 }
 
