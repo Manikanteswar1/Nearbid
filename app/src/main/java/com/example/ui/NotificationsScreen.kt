@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -55,10 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AppNotification
 import com.example.data.NotificationType
-import com.example.ui.theme.TrustHighBg
-import com.example.ui.theme.TrustHighGreen
-import com.example.ui.theme.TrustMidBg
-import com.example.ui.theme.TrustMidAmber
+import com.example.ui.theme.NearBidThemeTokens
 import com.google.firebase.Timestamp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,10 +79,14 @@ fun NotificationsScreen(
     val unreadCount = remember(sortedNotifications) { sortedNotifications.count { !it.read } }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text("Alerts & Updates") },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("notifications_back_button")) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -220,22 +222,43 @@ private fun NotificationRowCard(
     notification: AppNotification,
     onClick: () -> Unit
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     val (icon, iconBg, iconTint) = when (notification.typeEnum) {
-        NotificationType.NEW_BID -> Triple(Icons.Rounded.Gavel, TrustMidBg, TrustMidAmber)
-        NotificationType.BID_ACCEPTED -> Triple(Icons.Rounded.CheckCircle, TrustHighBg, TrustHighGreen)
+        NotificationType.NEW_BID -> Triple(
+            Icons.Rounded.Gavel,
+            statusColors.warningContainer,
+            statusColors.onWarningContainer
+        )
+        NotificationType.BID_ACCEPTED -> Triple(
+            Icons.Rounded.CheckCircle,
+            statusColors.successContainer,
+            statusColors.onSuccessContainer
+        )
         NotificationType.NEW_MESSAGE -> Triple(
             Icons.AutoMirrored.Rounded.Chat,
             MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.onPrimaryContainer
         )
-        NotificationType.NEW_REVIEW -> Triple(Icons.Rounded.Star, TrustMidBg, TrustMidAmber)
+        NotificationType.NEW_REVIEW -> Triple(
+            Icons.Rounded.Star,
+            statusColors.warningContainer,
+            statusColors.onWarningContainer
+        )
         NotificationType.JOB_STARTED -> Triple(
             Icons.Rounded.PlayCircle,
             MaterialTheme.colorScheme.primaryContainer,
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.onPrimaryContainer
         )
-        NotificationType.PAYMENT_UPDATE -> Triple(Icons.Rounded.Payments, TrustHighBg, TrustHighGreen)
-        NotificationType.TASK_COMPLETED -> Triple(Icons.Rounded.CheckCircle, TrustHighBg, TrustHighGreen)
+        NotificationType.PAYMENT_UPDATE -> Triple(
+            Icons.Rounded.Payments,
+            statusColors.successContainer,
+            statusColors.onSuccessContainer
+        )
+        NotificationType.TASK_COMPLETED -> Triple(
+            Icons.Rounded.CheckCircle,
+            statusColors.successContainer,
+            statusColors.onSuccessContainer
+        )
         NotificationType.BID_REJECTED -> Triple(
             Icons.Rounded.Info,
             MaterialTheme.colorScheme.surfaceVariant,

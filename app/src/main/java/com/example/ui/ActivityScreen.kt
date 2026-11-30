@@ -56,7 +56,7 @@ import com.example.data.Bounty
 import com.example.data.BountyStatus
 import com.example.data.GeoUtils
 import com.example.data.formatCurrency
-import com.example.ui.theme.TrustHighGreen
+import com.example.ui.theme.NearBidThemeTokens
 import com.example.viewmodel.UiState
 import com.example.viewmodel.UserLocationState
 import com.google.firebase.Timestamp
@@ -170,7 +170,7 @@ fun ActivityScreen(
                                                 shape = CircleShape,
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                                 ),
                                                 modifier = Modifier.testTag("posts_filter_all")
                                             )
@@ -192,7 +192,7 @@ fun ActivityScreen(
                                                 shape = CircleShape,
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.primary
+                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                                 ),
                                                 modifier = Modifier.testTag("posts_filter_${status.name.lowercase()}")
                                             )
@@ -389,7 +389,7 @@ private fun MyBidSummaryRow(
                         text = "${formatCurrency(bid.savingsAmount)} under ${formatCurrency(bid.bountyBudget)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = TrustHighGreen
+                        color = NearBidThemeTokens.statusColors.success
                     )
                 }
             }

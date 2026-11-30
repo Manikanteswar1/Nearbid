@@ -50,10 +50,7 @@ import com.example.data.Bounty
 import com.example.data.PaymentStatus
 import com.example.data.WorkPhase
 import com.example.data.formatCurrency
-import com.example.ui.theme.TrustHighBg
-import com.example.ui.theme.TrustHighGreen
-import com.example.ui.theme.TrustMidAmber
-import com.example.ui.theme.TrustMidBg
+import com.example.ui.theme.NearBidThemeTokens
 
 /**
  * 4-Digit OTP Job Start & Finish Handshake Card.
@@ -186,12 +183,13 @@ fun OtpHandshakeCard(
                     )
                 }
             } else if (isAcceptedWorker) {
+                val statusColors = NearBidThemeTokens.statusColors
                 // WORKER VIEW: Enter 4-digit Start OTP, then Finish OTP
                 when {
                     bounty.finishOtpVerified || phase == WorkPhase.FINISHED -> {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = TrustHighBg,
+                            color = statusColors.successContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -201,7 +199,7 @@ fun OtpHandshakeCard(
                                 Icon(
                                     Icons.Rounded.Verified,
                                     contentDescription = null,
-                                    tint = TrustHighGreen,
+                                    tint = statusColors.onSuccessContainer,
                                     modifier = Modifier.size(24.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -209,13 +207,13 @@ fun OtpHandshakeCard(
                                     Text(
                                         text = "Start & Finish OTP Verified!",
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = TrustHighGreen,
+                                        color = statusColors.onSuccessContainer,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
                                         text = "Attendance and completion are recorded. Check payment status below.",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = statusColors.onSuccessContainer.copy(alpha = 0.88f)
                                     )
                                 }
                             }
@@ -275,19 +273,19 @@ fun OtpHandshakeCard(
                     else -> {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = TrustHighBg,
+                            color = statusColors.successContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = TrustHighGreen, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = statusColors.onSuccessContainer, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "Start Code Verified • Work is In Progress",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = TrustHighGreen,
+                                    color = statusColors.onSuccessContainer,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -330,7 +328,10 @@ fun OtpHandshakeCard(
                             },
                             enabled = !isBusy && enteredFinishCode.length == 4,
                             shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = TrustHighGreen),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = statusColors.successButton,
+                                contentColor = statusColors.onSuccessButton
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp)
@@ -355,13 +356,14 @@ private fun StepStatusChip(
     active: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     val bg = when {
-        completed -> TrustHighBg
+        completed -> statusColors.successContainer
         active -> MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
     }
     val fg = when {
-        completed -> TrustHighGreen
+        completed -> statusColors.onSuccessContainer
         active -> MaterialTheme.colorScheme.onSecondaryContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
@@ -408,15 +410,16 @@ private fun OtpCodeDisplayBox(
     verified: Boolean,
     locked: Boolean
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     val bg = when {
-        verified -> TrustHighBg.copy(alpha = 0.7f)
+        verified -> statusColors.successContainer.copy(alpha = 0.75f)
         locked -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        else -> TrustMidBg.copy(alpha = 0.65f)
+        else -> statusColors.warningContainer.copy(alpha = 0.7f)
     }
     val accent = when {
-        verified -> TrustHighGreen
+        verified -> statusColors.onSuccessContainer
         locked -> MaterialTheme.colorScheme.onSurfaceVariant
-        else -> TrustMidAmber
+        else -> statusColors.onWarningContainer
     }
 
     Surface(
@@ -441,11 +444,11 @@ private fun OtpCodeDisplayBox(
                     color = accent
                 )
                 if (verified) {
-                    Surface(shape = CircleShape, color = TrustHighGreen) {
+                    Surface(shape = CircleShape, color = statusColors.successButton) {
                         Text(
                             text = "VERIFIED ✓",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            color = statusColors.onSuccessButton,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                         )
@@ -505,19 +508,20 @@ fun SimplePaymentSummaryCard(
     if (!isRequester && !isAcceptedWorker) return
     if (bounty.acceptedBidderIds.isEmpty()) return
 
+    val statusColors = NearBidThemeTokens.statusColors
     val agreedTotal = bounty.effectiveAgreedAmount
     val currentStatus = bounty.paymentStatusEnum
     val isConfirmed = currentStatus == PaymentStatus.CONFIRMED
     val isWaitingConfirm = currentStatus == PaymentStatus.RELEASED
 
     val badgeBg = when {
-        isConfirmed -> TrustHighBg
-        isWaitingConfirm -> TrustMidBg
+        isConfirmed -> statusColors.successContainer
+        isWaitingConfirm -> statusColors.warningContainer
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val badgeFg = when {
-        isConfirmed -> TrustHighGreen
-        isWaitingConfirm -> TrustMidAmber
+        isConfirmed -> statusColors.onSuccessContainer
+        isWaitingConfirm -> statusColors.onWarningContainer
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val badgeLabel = when {
@@ -531,7 +535,7 @@ fun SimplePaymentSummaryCard(
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = 1.5.dp,
-            color = if (isConfirmed) TrustHighGreen.copy(alpha = 0.6f)
+            color = if (isConfirmed) statusColors.success.copy(alpha = 0.6f)
             else MaterialTheme.colorScheme.outlineVariant
         ),
         tonalElevation = 2.dp,
@@ -553,13 +557,13 @@ fun SimplePaymentSummaryCard(
                         modifier = Modifier
                             .size(42.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(if (isConfirmed) TrustHighBg else MaterialTheme.colorScheme.primaryContainer),
+                            .background(if (isConfirmed) statusColors.successContainer else MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (isConfirmed) Icons.Rounded.ReceiptLong else Icons.Rounded.Payments,
                             contentDescription = null,
-                            tint = if (isConfirmed) TrustHighGreen else MaterialTheme.colorScheme.primary,
+                            tint = if (isConfirmed) statusColors.onSuccessContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -589,7 +593,7 @@ fun SimplePaymentSummaryCard(
                     Text(
                         text = formatCurrency(agreedTotal),
                         style = MaterialTheme.typography.titleLarge,
-                        color = if (isConfirmed) TrustHighGreen else MaterialTheme.colorScheme.primary,
+                        color = if (isConfirmed) statusColors.success else MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.ExtraBold
                     )
                     if (isWaitingConfirm || isConfirmed) {
@@ -609,9 +613,17 @@ fun SimplePaymentSummaryCard(
                 Button(
                     onClick = onOpenPaymentPage,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isAcceptedWorker) TrustHighGreen else MaterialTheme.colorScheme.primary
-                    ),
+                    colors = if (isAcceptedWorker) {
+                        ButtonDefaults.buttonColors(
+                            containerColor = statusColors.successButton,
+                            contentColor = statusColors.onSuccessButton
+                        )
+                    } else {
+                        ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)

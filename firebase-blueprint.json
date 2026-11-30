@@ -594,6 +594,45 @@
         "text",
         "createdAt"
       ]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Read-only remote app version metadata used to show an update popup when a newer release is available.",
+      "type": "object",
+      "properties": {
+        "latestVersionCode": {
+          "type": "integer",
+          "description": "Latest Android versionCode available"
+        },
+        "latestVersionName": {
+          "type": "string",
+          "description": "Human-readable latest version name (e.g. 1.1)"
+        },
+        "minSupportedVersionCode": {
+          "type": "integer",
+          "description": "Minimum supported versionCode before forcing an update"
+        },
+        "forceUpdate": {
+          "type": "boolean",
+          "description": "If true, users must update before continuing"
+        },
+        "title": {
+          "type": "string",
+          "description": "Custom popup heading"
+        },
+        "releaseNotes": {
+          "type": "string",
+          "description": "Summary of what changed in the new version"
+        },
+        "downloadUrl": {
+          "type": "string",
+          "description": "HTTPS or market:// link to download the latest APK or Play Store update"
+        }
+      },
+      "required": [
+        "latestVersionCode",
+        "latestVersionName"
+      ]
     }
   },
   "firestore": {
@@ -638,6 +677,12 @@
         "$ref": "#/entities/ChatMessage"
       },
       "description": "Two-party quick chat messages linked to a bounty."
+    },
+    "/appConfig/{configId}": {
+      "schema": {
+        "$ref": "#/entities/AppUpdateConfig"
+      },
+      "description": "Admin-managed app update metadata (read-only get for signed-in users)."
     }
   }
 }

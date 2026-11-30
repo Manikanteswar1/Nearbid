@@ -257,4 +257,63 @@ class ExampleUnitTest {
             )
         )
     }
+
+    @Test
+    fun appUpdateChecker_evaluatesVersionsAndValidatesUrls() {
+        // Null config -> UP_TO_DATE
+        assertEquals(
+            com.example.data.UpdateStatus.UP_TO_DATE,
+            com.example.data.AppUpdateChecker.evaluate(currentVersionCode = 1, config = null)
+        )
+
+        // Same or older remote version -> UP_TO_DATE
+        val sameVersion = com.example.data.AppUpdateConfig(
+            latestVersionCode = 1L,
+            latestVersionName = "1.0",
+            minSupportedVersionCode = 1L,
+            forceUpdate = false
+        )
+        assertEquals(
+            com.example.data.UpdateStatus.UP_TO_DATE,
+            com.example.data.AppUpdateChecker.evaluate(currentVersionCode = 1, config = sameVersion)
+        )
+
+        // Newer version without force flag -> OPTIONAL_UPDATE
+        val optional = com.example.data.AppUpdateConfig(
+            latestVersionCode = 2L,
+            latestVersionName = "1.1",
+            minSupportedVersionCode = 1L,
+            forceUpdate = false
+        )
+        assertEquals(
+            com.example.data.UpdateStatus.OPTIONAL_UPDATE,
+            com.example.data.AppUpdateChecker.evaluate(currentVersionCode = 1, config = optional)
+        )
+
+        // Newer version with forceUpdate = true -> FORCE_UPDATE
+        assertEquals(
+            com.example.data.UpdateStatus.FORCE_UPDATE,
+            com.example.data.AppUpdateChecker.evaluate(
+                currentVersionCode = 1,
+                config = optional.copy(forceUpdate = true)
+            )
+        )
+
+        // Below minSupportedVersionCode -> FORCE_UPDATE even if forceUpdate flag is false
+        assertEquals(
+            com.example.data.UpdateStatus.FORCE_UPDATE,
+            com.example.data.AppUpdateChecker.evaluate(
+                currentVersionCode = 1,
+                config = optional.copy(latestVersionCode = 3L, minSupportedVersionCode = 2L, forceUpdate = false)
+            )
+        )
+
+        // URL safety validation
+        assertTrue(com.example.data.AppUpdateChecker.isSafeDownloadUrl("https://github.com/org/nearbid/releases/latest"))
+        assertTrue(com.example.data.AppUpdateChecker.isSafeDownloadUrl("market://details?id=com.aistudio.nearbid.xkqvmz"))
+        assertFalse(com.example.data.AppUpdateChecker.isSafeDownloadUrl("http://insecure.example.com/app.apk"))
+        assertFalse(com.example.data.AppUpdateChecker.isSafeDownloadUrl("javascript:alert(1)"))
+        assertFalse(com.example.data.AppUpdateChecker.isSafeDownloadUrl("file:///sdcard/app.apk"))
+        assertFalse(com.example.data.AppUpdateChecker.isSafeDownloadUrl("   "))
+    }
 }

@@ -73,8 +73,7 @@ import com.example.data.Bounty
 import com.example.data.GeoUtils
 import com.example.data.NearbyRadiusFilter
 import com.example.data.formatCurrency
-import com.example.ui.theme.TrustHighBg
-import com.example.ui.theme.TrustHighGreen
+import com.example.ui.theme.NearBidThemeTokens
 import com.example.viewmodel.UserLocationState
 import org.osmdroid.config.Configuration
 import org.osmdroid.events.MapEventsReceiver
@@ -865,9 +864,10 @@ private fun MapSelectedBountyCard(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
+                    val statusColors = NearBidThemeTokens.statusColors
                     Surface(
                         shape = RoundedCornerShape(8.dp),
-                        color = TrustHighBg
+                        color = statusColors.successContainer
                     ) {
                         Text(
                             text = buildString {
@@ -875,7 +875,7 @@ private fun MapSelectedBountyCard(
                                 if (travelEst != null) append(" • $travelEst")
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = TrustHighGreen,
+                            color = statusColors.onSuccessContainer,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )

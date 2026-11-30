@@ -7,8 +7,62 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+@Immutable
+data class NearBidStatusColors(
+    val success: Color,
+    val successContainer: Color,
+    val onSuccessContainer: Color,
+    val successButton: Color,
+    val onSuccessButton: Color,
+    val warning: Color,
+    val warningContainer: Color,
+    val onWarningContainer: Color,
+    val danger: Color,
+    val dangerContainer: Color,
+    val onDangerContainer: Color,
+    val dangerButton: Color,
+    val onDangerButton: Color
+)
+
+private val LightStatusColors = NearBidStatusColors(
+    success = TrustHighGreen,
+    successContainer = TrustHighBg,
+    onSuccessContainer = TrustHighOnBg,
+    successButton = ActionSuccessButtonBg,
+    onSuccessButton = Color.White,
+    warning = TrustMidAmber,
+    warningContainer = TrustMidBg,
+    onWarningContainer = TrustMidOnBg,
+    danger = DangerRed,
+    dangerContainer = DangerRedBg,
+    onDangerContainer = DangerRedOnBg,
+    dangerButton = ActionDangerButtonBg,
+    onDangerButton = Color.White
+)
+
+private val DarkStatusColors = NearBidStatusColors(
+    success = DarkTrustHighGreen,
+    successContainer = DarkTrustHighBg,
+    onSuccessContainer = DarkTrustHighOnBg,
+    successButton = ActionSuccessButtonBg,
+    onSuccessButton = Color.White,
+    warning = DarkTrustMidAmber,
+    warningContainer = DarkTrustMidBg,
+    onWarningContainer = DarkTrustMidOnBg,
+    danger = DarkDangerRed,
+    dangerContainer = DarkDangerRedBg,
+    onDangerContainer = DarkDangerRedOnBg,
+    dangerButton = ActionDangerButtonBg,
+    onDangerButton = Color.White
+)
+
+val LocalNearBidStatusColors = staticCompositionLocalOf { LightStatusColors }
 
 private val NearBidLightColorScheme = lightColorScheme(
     primary = ElectricIndigo,
@@ -34,7 +88,7 @@ private val NearBidLightColorScheme = lightColorScheme(
     error = DangerRed,
     onError = Color.White,
     errorContainer = DangerRedBg,
-    onErrorContainer = DangerRed
+    onErrorContainer = DangerRedOnBg
 )
 
 private val NearBidDarkColorScheme = darkColorScheme(
@@ -58,10 +112,10 @@ private val NearBidDarkColorScheme = darkColorScheme(
     onSurfaceVariant = DarkTextSecondary,
     outline = DarkOutline,
     outlineVariant = DarkOutlineVariant,
-    error = Color(0xFFFB7185),
+    error = DarkDangerRed,
     onError = Color(0xFF4C0519),
-    errorContainer = Color(0xFF881337),
-    onErrorContainer = DangerRedBg
+    errorContainer = DarkDangerRedBg,
+    onErrorContainer = DarkDangerRedOnBg
 )
 
 val NearBidShapes = Shapes(
@@ -71,16 +125,24 @@ val NearBidShapes = Shapes(
     extraLarge = RoundedCornerShape(30.dp)
 )
 
+object NearBidThemeTokens {
+    val statusColors: NearBidStatusColors
+        @Composable get() = LocalNearBidStatusColors.current
+}
+
 @Composable
 fun NearBidTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) NearBidDarkColorScheme else NearBidLightColorScheme
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = NearBidTypography,
-        shapes = NearBidShapes,
-        content = content
-    )
+    val statusColors = if (darkTheme) DarkStatusColors else LightStatusColors
+    CompositionLocalProvider(LocalNearBidStatusColors provides statusColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = NearBidTypography,
+            shapes = NearBidShapes,
+            content = content
+        )
+    }
 }

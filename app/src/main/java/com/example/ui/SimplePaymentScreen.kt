@@ -72,10 +72,7 @@ import com.example.data.Bounty
 import com.example.data.PaymentMethod
 import com.example.data.PaymentStatus
 import com.example.data.formatCurrency
-import com.example.ui.theme.TrustHighBg
-import com.example.ui.theme.TrustHighGreen
-import com.example.ui.theme.TrustMidAmber
-import com.example.ui.theme.TrustMidBg
+import com.example.ui.theme.NearBidThemeTokens
 
 /**
  * Simple, jargon-free 2-step Payment Page (1. Pay -> 2. Confirmed).
@@ -97,6 +94,7 @@ fun SimplePaymentScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val statusColors = NearBidThemeTokens.statusColors
     val agreedTotal = bounty.effectiveAgreedAmount
     val currentStatus = bounty.paymentStatusEnum
     val isPaidOrConfirmed = currentStatus == PaymentStatus.RELEASED || currentStatus == PaymentStatus.CONFIRMED
@@ -146,7 +144,7 @@ fun SimplePaymentScreen(
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(
                         width = 1.5.dp,
-                        color = if (isConfirmed) TrustHighGreen.copy(alpha = 0.55f)
+                        color = if (isConfirmed) statusColors.success.copy(alpha = 0.55f)
                         else MaterialTheme.colorScheme.outlineVariant
                     ),
                     tonalElevation = 2.dp,
@@ -160,8 +158,8 @@ fun SimplePaymentScreen(
                             .background(
                                 Brush.verticalGradient(
                                     colors = listOf(
-                                        if (isConfirmed) TrustHighBg.copy(alpha = 0.45f)
-                                        else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                                        if (isConfirmed) statusColors.successContainer.copy(alpha = 0.55f)
+                                        else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f),
                                         MaterialTheme.colorScheme.surface
                                     )
                                 )
@@ -186,7 +184,7 @@ fun SimplePaymentScreen(
                             text = formatCurrency(agreedTotal),
                             style = MaterialTheme.typography.displaySmall,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isConfirmed) TrustHighGreen else MaterialTheme.colorScheme.primary
+                            color = if (isConfirmed) statusColors.success else MaterialTheme.colorScheme.primary
                         )
 
                         Text(
@@ -323,7 +321,10 @@ fun SimplePaymentScreen(
                                     },
                                     enabled = !isBusy,
                                     shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = TrustHighGreen),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = statusColors.successButton,
+                                        contentColor = statusColors.onSuccessButton
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(54.dp)
@@ -352,8 +353,8 @@ fun SimplePaymentScreen(
                     isRequester && currentStatus == PaymentStatus.RELEASED -> {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = TrustMidBg.copy(alpha = 0.55f),
-                            border = BorderStroke(1.dp, TrustMidAmber.copy(alpha = 0.45f)),
+                            color = statusColors.warningContainer.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, statusColors.warning.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -364,23 +365,24 @@ fun SimplePaymentScreen(
                                     Icon(
                                         Icons.Rounded.Schedule,
                                         contentDescription = null,
-                                        tint = TrustMidAmber,
+                                        tint = statusColors.onWarningContainer,
                                         modifier = Modifier.size(26.dp)
                                     )
                                     Spacer(Modifier.width(10.dp))
                                     Text(
                                         text = "Waiting for Helper Confirmation",
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        color = statusColors.onWarningContainer
                                     )
                                 }
                                 Text(
                                     text = "You marked ${formatCurrency(agreedTotal)} as paid via ${bounty.paymentMethodEnum.shortLabel}. Your helper can now tap Confirm Received.",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = statusColors.onWarningContainer.copy(alpha = 0.9f)
                                 )
                                 if (bounty.paymentReference.isNotBlank()) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    HorizontalDivider(color = statusColors.warning.copy(alpha = 0.25f))
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
@@ -388,12 +390,13 @@ fun SimplePaymentScreen(
                                         Text(
                                             text = "Reference / Note",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = statusColors.onWarningContainer.copy(alpha = 0.8f)
                                         )
                                         Text(
                                             text = bounty.paymentReference,
                                             style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            color = statusColors.onWarningContainer
                                         )
                                     }
                                 }
@@ -405,7 +408,7 @@ fun SimplePaymentScreen(
                         Surface(
                             shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, TrustHighGreen.copy(alpha = 0.45f)),
+                            border = BorderStroke(1.dp, statusColors.success.copy(alpha = 0.45f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -429,7 +432,10 @@ fun SimplePaymentScreen(
                                     onClick = onConfirmReceipt,
                                     enabled = !isBusy,
                                     shape = RoundedCornerShape(16.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = TrustHighGreen),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = statusColors.successButton,
+                                        contentColor = statusColors.onSuccessButton
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(54.dp)
@@ -491,8 +497,9 @@ private fun SimpleTwoStepIndicator(
     step1Done: Boolean,
     step2Done: Boolean
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     val lineColor by animateColorAsState(
-        targetValue = if (step2Done) TrustHighGreen else if (step1Done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        targetValue = if (step2Done) statusColors.success else if (step1Done) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
         animationSpec = tween(300),
         label = "paymentStepLine"
     )
@@ -521,12 +528,13 @@ private fun StepPill(
     label: String,
     done: Boolean
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     val bg by animateColorAsState(
-        targetValue = if (done) TrustHighGreen else MaterialTheme.colorScheme.surfaceVariant,
+        targetValue = if (done) statusColors.successButton else MaterialTheme.colorScheme.surfaceVariant,
         animationSpec = tween(250),
         label = "stepPillBg"
     )
-    val contentColor = if (done) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+    val contentColor = if (done) statusColors.onSuccessButton else MaterialTheme.colorScheme.onSurfaceVariant
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -542,7 +550,7 @@ private fun StepPill(
                 Icon(
                     Icons.Rounded.CheckCircle,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = statusColors.onSuccessButton,
                     modifier = Modifier.size(16.dp)
                 )
             } else {
@@ -558,7 +566,7 @@ private fun StepPill(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (done) FontWeight.Bold else FontWeight.Medium,
-            color = if (done) TrustHighGreen else MaterialTheme.colorScheme.onSurfaceVariant
+            color = if (done) statusColors.success else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -599,19 +607,19 @@ private fun PaymentMethodOptionTile(
             Icon(
                 imageVector = icon,
                 contentDescription = method.shortLabel,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(24.dp)
             )
             Text(
                 text = method.shortLabel,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -626,10 +634,11 @@ private fun PaymentReceiptCard(
     reference: String,
     subtitle: String
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = TrustHighBg.copy(alpha = 0.7f),
-        border = BorderStroke(1.5.dp, TrustHighGreen.copy(alpha = 0.5f)),
+        color = statusColors.successContainer.copy(alpha = 0.8f),
+        border = BorderStroke(1.5.dp, statusColors.success.copy(alpha = 0.5f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("payment_receipt_card")
@@ -642,7 +651,7 @@ private fun PaymentReceiptCard(
                 Icon(
                     Icons.Rounded.ReceiptLong,
                     contentDescription = null,
-                    tint = TrustHighGreen,
+                    tint = statusColors.onSuccessContainer,
                     modifier = Modifier.size(30.dp)
                 )
                 Spacer(Modifier.width(10.dp))
@@ -651,27 +660,47 @@ private fun PaymentReceiptCard(
                         text = "Payment Complete ✓",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = TrustHighGreen
+                        color = statusColors.onSuccessContainer
                     )
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface
+                        color = statusColors.onSuccessContainer.copy(alpha = 0.88f)
                     )
                 }
             }
-            HorizontalDivider(color = TrustHighGreen.copy(alpha = 0.25f))
-            PaymentDetailRow(label = "Amount Paid", value = formatCurrency(amount))
-            PaymentDetailRow(label = "Payment Method", value = method.shortLabel)
+            HorizontalDivider(color = statusColors.success.copy(alpha = 0.25f))
+            PaymentDetailRow(
+                label = "Amount Paid",
+                value = formatCurrency(amount),
+                labelColor = statusColors.onSuccessContainer.copy(alpha = 0.8f),
+                valueColor = statusColors.onSuccessContainer
+            )
+            PaymentDetailRow(
+                label = "Payment Method",
+                value = method.shortLabel,
+                labelColor = statusColors.onSuccessContainer.copy(alpha = 0.8f),
+                valueColor = statusColors.onSuccessContainer
+            )
             if (reference.isNotBlank()) {
-                PaymentDetailRow(label = "Reference / Note", value = reference)
+                PaymentDetailRow(
+                    label = "Reference / Note",
+                    value = reference,
+                    labelColor = statusColors.onSuccessContainer.copy(alpha = 0.8f),
+                    valueColor = statusColors.onSuccessContainer
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PaymentDetailRow(label: String, value: String) {
+private fun PaymentDetailRow(
+    label: String,
+    value: String,
+    labelColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -680,13 +709,13 @@ private fun PaymentDetailRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = labelColor
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = valueColor
         )
     }
 }

@@ -192,6 +192,24 @@ class NearBidRepository(
         )
     }
 
+    fun observeAppUpdateConfig(currentUserId: String): Flow<AppUpdateConfig?> = flow {
+        if (currentUserId.isBlank()) return@flow
+        emitAll(
+            db.collection("appConfig").document("android")
+                .snapshots()
+                .map { snapshot ->
+                    if (snapshot.exists()) {
+                        snapshot.toObject(AppUpdateConfig::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    } else null
+                }
+                .catch { error ->
+                    if (error is CancellationException) throw error
+                    // Non-fatal: missing or unreachable update config should never disrupt core app flows
+                    emit(null)
+                }
+        )
+    }
+
     private fun buildNotificationPayload(
         recipientId: String,
         senderId: String,

@@ -64,12 +64,7 @@ import com.example.data.GeoUtils
 import com.example.data.ServiceCategory
 import com.example.data.TrustScoreCalculator
 import com.example.data.formatCurrency
-import com.example.ui.theme.DangerRed
-import com.example.ui.theme.DangerRedBg
-import com.example.ui.theme.TrustHighBg
-import com.example.ui.theme.TrustHighGreen
-import com.example.ui.theme.TrustMidAmber
-import com.example.ui.theme.TrustMidBg
+import com.example.ui.theme.NearBidThemeTokens
 import kotlin.math.roundToInt
 
 @Composable
@@ -78,9 +73,10 @@ fun TrustScorePill(
     modifier: Modifier = Modifier,
     showTier: Boolean = false
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     val isHigh = score >= 82.0
-    val bgColor = if (isHigh) TrustHighBg else TrustMidBg
-    val fgColor = if (isHigh) TrustHighGreen else TrustMidAmber
+    val bgColor = if (isHigh) statusColors.successContainer else statusColors.warningContainer
+    val fgColor = if (isHigh) statusColors.onSuccessContainer else statusColors.onWarningContainer
 
     Surface(
         shape = CircleShape,
@@ -111,11 +107,12 @@ fun TrustScorePill(
 
 @Composable
 fun BountyStatusPill(status: BountyStatus) {
+    val statusColors = NearBidThemeTokens.statusColors
     val (bg, fg) = when (status) {
-        BountyStatus.OPEN -> TrustHighBg to TrustHighGreen
+        BountyStatus.OPEN -> statusColors.successContainer to statusColors.onSuccessContainer
         BountyStatus.ASSIGNED -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
         BountyStatus.COMPLETED -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-        BountyStatus.CANCELLED -> DangerRedBg to DangerRed
+        BountyStatus.CANCELLED -> statusColors.dangerContainer to statusColors.onDangerContainer
     }
     Surface(shape = CircleShape, color = bg) {
         Row(
@@ -127,7 +124,7 @@ fun BountyStatusPill(status: BountyStatus) {
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(fg)
+                        .background(statusColors.success)
                 )
                 Spacer(Modifier.width(5.dp))
             }
@@ -143,10 +140,11 @@ fun BountyStatusPill(status: BountyStatus) {
 
 @Composable
 fun BidStatusPill(status: BidStatus) {
+    val statusColors = NearBidThemeTokens.statusColors
     val (bg, fg) = when (status) {
-        BidStatus.ACCEPTED -> TrustHighBg to TrustHighGreen
-        BidStatus.PENDING -> TrustMidBg to TrustMidAmber
-        BidStatus.REJECTED, BidStatus.WITHDRAWN -> DangerRedBg to DangerRed
+        BidStatus.ACCEPTED -> statusColors.successContainer to statusColors.onSuccessContainer
+        BidStatus.PENDING -> statusColors.warningContainer to statusColors.onWarningContainer
+        BidStatus.REJECTED, BidStatus.WITHDRAWN -> statusColors.dangerContainer to statusColors.onDangerContainer
     }
     Surface(shape = CircleShape, color = bg) {
         Text(
@@ -311,14 +309,15 @@ fun BountyCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     val cat = bounty.categoryEnum
     val isCancelled = bounty.statusEnum == BountyStatus.CANCELLED
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = if (isCancelled) DangerRedBg.copy(alpha = 0.28f) else MaterialTheme.colorScheme.surface,
+        color = if (isCancelled) statusColors.dangerContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = 1.dp,
-            color = if (isCancelled) DangerRed.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant
+            color = if (isCancelled) statusColors.danger.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant
         ),
         shadowElevation = if (isCancelled) 0.dp else 2.dp,
         modifier = modifier
@@ -376,7 +375,7 @@ fun BountyCard(
                                 Icon(
                                     imageVector = Icons.Rounded.NearMe,
                                     contentDescription = "Distance from your location",
-                                    tint = MaterialTheme.colorScheme.secondary,
+                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Spacer(Modifier.width(3.dp))
@@ -479,7 +478,7 @@ fun BountyCard(
                         Spacer(Modifier.height(5.dp))
                         Surface(
                             shape = CircleShape,
-                            color = TrustHighBg
+                            color = statusColors.successContainer
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
@@ -488,14 +487,14 @@ fun BountyCard(
                                 Icon(
                                     imageVector = Icons.Rounded.TrendingDown,
                                     contentDescription = "Lowest bid",
-                                    tint = TrustHighGreen,
+                                    tint = statusColors.onSuccessContainer,
                                     modifier = Modifier.size(13.dp)
                                 )
                                 Spacer(Modifier.width(3.dp))
                                 Text(
                                     text = "Low: ${formatCurrency(bounty.lowestBidAmount)}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = TrustHighGreen,
+                                    color = statusColors.onSuccessContainer,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -617,6 +616,7 @@ fun BidComparisonCard(
     onChat: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val statusColors = NearBidThemeTokens.statusColors
     val distanceFromTask = GeoUtils.distanceKm(
         bounty.latitude,
         bounty.longitude,
@@ -627,11 +627,11 @@ fun BidComparisonCard(
 
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = if (isSelected) TrustHighBg.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
+        color = if (isSelected) statusColors.successContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             width = if (isSelected || isHighestTrust) 1.5.dp else 1.dp,
             color = when {
-                isSelected -> TrustHighGreen
+                isSelected -> statusColors.success
                 isHighestTrust -> MaterialTheme.colorScheme.primary
                 else -> MaterialTheme.colorScheme.outlineVariant
             }
@@ -649,11 +649,11 @@ fun BidComparisonCard(
                     modifier = Modifier.padding(bottom = 10.dp)
                 ) {
                     if (isHighestTrust) {
-                        Surface(shape = CircleShape, color = TrustHighBg) {
+                        Surface(shape = CircleShape, color = statusColors.successContainer) {
                             Text(
                                 text = "Highest Trust Score",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TrustHighGreen,
+                                color = statusColors.onSuccessContainer,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
@@ -729,7 +729,7 @@ fun BidComparisonCard(
                         Text(
                             text = "Saves ${formatCurrency(bid.savingsAmount)}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = TrustHighGreen,
+                            color = statusColors.success,
                             fontWeight = FontWeight.Bold
                         )
                     } else {

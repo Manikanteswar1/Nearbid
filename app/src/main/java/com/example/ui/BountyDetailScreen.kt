@@ -56,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -77,10 +78,7 @@ import com.example.data.BountyStatus
 import com.example.data.GeoUtils
 import com.example.data.Review
 import com.example.data.formatCurrency
-import com.example.ui.theme.DangerRed
-import com.example.ui.theme.DangerRedBg
-import com.example.ui.theme.TrustHighBg
-import com.example.ui.theme.TrustHighGreen
+import com.example.ui.theme.NearBidThemeTokens
 import com.example.viewmodel.BidSortMode
 import com.example.viewmodel.UserLocationState
 
@@ -162,7 +160,10 @@ fun BountyDetailScreen(
         givenReviews.filter { it.bountyId == bounty.id }.map { it.workerId }.toSet()
     }
 
+    val statusColors = NearBidThemeTokens.statusColors
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -171,7 +172,10 @@ fun BountyDetailScreen(
                     IconButton(onClick = onBack, modifier = Modifier.testTag("detail_back_button")) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
             )
         }
     ) { innerPadding ->
@@ -428,8 +432,8 @@ fun BountyDetailScreen(
                         item {
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
-                                color = DangerRedBg,
-                                border = BorderStroke(1.dp, DangerRed.copy(alpha = 0.45f)),
+                                color = statusColors.dangerContainer,
+                                border = BorderStroke(1.dp, statusColors.danger.copy(alpha = 0.45f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -439,7 +443,7 @@ fun BountyDetailScreen(
                                     Icon(
                                         Icons.Rounded.Cancel,
                                         contentDescription = null,
-                                        tint = DangerRed,
+                                        tint = statusColors.onDangerContainer,
                                         modifier = Modifier.size(24.dp)
                                     )
                                     Spacer(Modifier.width(10.dp))
@@ -447,13 +451,13 @@ fun BountyDetailScreen(
                                         Text(
                                             text = "Request Cancelled",
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = DangerRed,
+                                            color = statusColors.onDangerContainer,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
                                             text = "This request is closed and removed from the Nearby feed. No new bids can be placed.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = statusColors.onDangerContainer.copy(alpha = 0.88f)
                                         )
                                     }
                                 }
@@ -509,8 +513,8 @@ fun BountyDetailScreen(
                             item {
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
-                                    color = TrustHighBg.copy(alpha = 0.65f),
-                                    border = BorderStroke(1.dp, TrustHighGreen.copy(alpha = 0.4f)),
+                                    color = statusColors.successContainer.copy(alpha = 0.72f),
+                                    border = BorderStroke(1.dp, statusColors.success.copy(alpha = 0.45f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
@@ -520,12 +524,13 @@ fun BountyDetailScreen(
                                         Text(
                                             text = "Task Completed — Rate Your Helper",
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = TrustHighGreen
+                                            color = statusColors.onSuccessContainer,
+                                            fontWeight = FontWeight.Bold
                                         )
                                         Text(
                                             text = "Your verified review directly updates their community Trust Score.",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
+                                            color = statusColors.onSuccessContainer.copy(alpha = 0.88f)
                                         )
                                         acceptedBids.forEach { accepted ->
                                             val alreadyReviewed = reviewedWorkerIds.contains(accepted.bidderId)
@@ -537,20 +542,22 @@ fun BountyDetailScreen(
                                                 Column {
                                                     Text(
                                                         text = accepted.bidderName,
-                                                        style = MaterialTheme.typography.titleSmall
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = statusColors.onSuccessContainer
                                                     )
                                                     Text(
                                                         text = "Booked at ${formatCurrency(accepted.bidAmount)}",
                                                         style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        color = statusColors.onSuccessContainer.copy(alpha = 0.8f)
                                                     )
                                                 }
                                                 if (alreadyReviewed) {
-                                                    Surface(shape = RoundedCornerShape(10.dp), color = TrustHighBg) {
+                                                    Surface(shape = RoundedCornerShape(10.dp), color = statusColors.successButton) {
                                                         Text(
                                                             text = "Reviewed ✓",
                                                             style = MaterialTheme.typography.labelMedium,
-                                                            color = TrustHighGreen,
+                                                            color = statusColors.onSuccessButton,
+                                                            fontWeight = FontWeight.Bold,
                                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                                         )
                                                     }
@@ -771,7 +778,10 @@ fun BountyDetailScreen(
                         showCancelConfirmDialog = false
                         onCancelBounty()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = statusColors.dangerButton,
+                        contentColor = statusColors.onDangerButton
+                    ),
                     modifier = Modifier.testTag("confirm_cancel_bounty_button")
                 ) {
                     Text("Yes, Cancel Request")
@@ -854,7 +864,7 @@ private fun MyBidStatusCard(
                 Text(
                     text = "You offered ${formatCurrency(bid.savingsAmount)} below max budget",
                     style = MaterialTheme.typography.labelMedium,
-                    color = TrustHighGreen
+                    color = NearBidThemeTokens.statusColors.success
                 )
             }
             Text(

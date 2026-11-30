@@ -84,8 +84,7 @@ import com.example.auth.sendPasswordReset
 import com.example.auth.signInWithEmail
 import com.example.auth.signUpWithEmail
 import com.example.ui.theme.CyanAuroraGlow
-import com.example.ui.theme.TrustHighBg
-import com.example.ui.theme.TrustHighGreen
+import com.example.ui.theme.NearBidThemeTokens
 
 @Composable
 fun AuthScreen(
@@ -275,15 +274,16 @@ fun AuthScreen(
                             enter = expandVertically() + fadeIn(),
                             exit = shrinkVertically() + fadeOut()
                         ) {
+                            val statusColors = NearBidThemeTokens.statusColors
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
-                                color = TrustHighBg,
+                                color = statusColors.successContainer,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
                                     text = infoMessage ?: "",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = TrustHighGreen,
+                                    color = statusColors.onSuccessContainer,
                                     fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(12.dp)
                                 )
@@ -615,7 +615,7 @@ private fun FeatureHighlightRow(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(22.dp)
                 )
             }

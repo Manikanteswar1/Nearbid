@@ -84,14 +84,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutUser
+import com.example.data.AppUpdateChecker
 import com.example.data.BountyRules
 import com.example.data.LocationHelper
 import com.example.data.NearBidRepository
 import com.example.data.NotificationHelper
 import com.example.data.NotificationType
 import com.example.data.PaymentStatus
+import com.example.data.UpdateStatus
 import com.example.ui.ActiveChatSession
 import com.example.ui.ActivityScreen
+import com.example.ui.AppUpdateDialog
 import com.example.ui.AuthScreen
 import com.example.ui.BountyDetailScreen
 import com.example.ui.ChatInboxScreen
@@ -238,6 +241,20 @@ private fun NearBidAuthenticatedShell(
     val bidSortMode by viewModel.bidSortMode.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
+    val appUpdateConfig by viewModel.appUpdateConfig.collectAsStateWithLifecycle()
+    val dismissedUpdateVersion by viewModel.dismissedUpdateVersion.collectAsStateWithLifecycle()
+
+    val updateStatus = remember(appUpdateConfig) {
+        AppUpdateChecker.evaluate(BuildConfig.VERSION_CODE, appUpdateConfig)
+    }
+    val updateAvailableVersion = remember(appUpdateConfig, updateStatus) {
+        if (updateStatus == UpdateStatus.UP_TO_DATE || appUpdateConfig == null) null
+        else {
+            val raw = appUpdateConfig!!.latestVersionName.trim()
+            if (raw.isBlank()) "v${appUpdateConfig!!.latestVersionCode}"
+            else if (raw.startsWith("v", ignoreCase = true)) raw else "v$raw"
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
@@ -684,7 +701,7 @@ private fun NearBidAuthenticatedShell(
                                                 selected = selected,
                                                 onClick = { selectedTab = tab },
                                                 colors = NavigationBarItemDefaults.colors(
-                                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     selectedTextColor = MaterialTheme.colorScheme.primary,
                                                     indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -742,7 +759,7 @@ private fun NearBidAuthenticatedShell(
                                             selected = selected,
                                             onClick = { selectedTab = tab },
                                             colors = NavigationRailItemDefaults.colors(
-                                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 selectedTextColor = MaterialTheme.colorScheme.primary,
                                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                                                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -860,6 +877,13 @@ private fun NearBidAuthenticatedShell(
                                             fallbackName = currentUserName,
                                             fallbackEmail = currentUserEmail,
                                             isBusy = isBusy,
+                                            updateAvailableVersion = updateAvailableVersion,
+                                            onCheckForUpdates = {
+                                                viewModel.checkForUpdateManually(
+                                                    currentVersionCode = BuildConfig.VERSION_CODE,
+                                                    currentVersionName = BuildConfig.VERSION_NAME
+                                                )
+                                            },
                                             onUpdateProfile = { name, bio, skills, area ->
                                                 viewModel.updateMyProfile(name, bio, skills, area) {}
                                             },
@@ -878,5 +902,20 @@ private fun NearBidAuthenticatedShell(
                 }
             }
         }
+    }
+
+    val activeUpdateConfig = appUpdateConfig
+    val shouldShowUpdatePopup = activeUpdateConfig != null && (
+        updateStatus == UpdateStatus.FORCE_UPDATE ||
+            (updateStatus == UpdateStatus.OPTIONAL_UPDATE &&
+                dismissedUpdateVersion != activeUpdateConfig.latestVersionCode)
+        )
+    if (shouldShowUpdatePopup && activeUpdateConfig != null) {
+        AppUpdateDialog(
+            config = activeUpdateConfig,
+            isForceUpdate = updateStatus == UpdateStatus.FORCE_UPDATE,
+            onDismiss = { viewModel.dismissOptionalUpdate(activeUpdateConfig.latestVersionCode) },
+            onShowMessage = viewModel::showMessage
+        )
     }
 }

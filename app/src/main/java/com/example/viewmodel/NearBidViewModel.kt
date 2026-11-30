@@ -4,6 +4,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AppNotification
+import com.example.data.AppUpdateChecker
+import com.example.data.AppUpdateConfig
 import com.example.data.Bid
 import com.example.data.BidStatus
 import com.example.data.Bounty
@@ -21,6 +23,7 @@ import com.example.data.PublicProfile
 import com.example.data.ResolvedLocation
 import com.example.data.Review
 import com.example.data.ServiceCategory
+import com.example.data.UpdateStatus
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -146,6 +149,13 @@ class NearBidViewModel(
     val messagesState: StateFlow<UiState<List<ChatMessage>>> =
         repository.observeMyMessages(currentUserId).toUiStateFlow("messages")
 
+    val appUpdateConfig: StateFlow<AppUpdateConfig?> =
+        repository.observeAppUpdateConfig(currentUserId)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+
+    private val _dismissedUpdateVersion = MutableStateFlow<Long?>(null)
+    val dismissedUpdateVersion: StateFlow<Long?> = _dismissedUpdateVersion.asStateFlow()
+
     private val lastSyncedLowestByBounty = mutableMapOf<String, Long>()
 
     init {
@@ -219,6 +229,21 @@ class NearBidViewModel(
 
     fun showMessage(msg: String) {
         _snackbarMessage.value = msg
+    }
+
+    fun dismissOptionalUpdate(versionCode: Long) {
+        _dismissedUpdateVersion.value = versionCode
+    }
+
+    fun checkForUpdateManually(currentVersionCode: Int, currentVersionName: String) {
+        val config = appUpdateConfig.value
+        val status = AppUpdateChecker.evaluate(currentVersionCode, config)
+        if (status == UpdateStatus.UP_TO_DATE) {
+            _snackbarMessage.value = "You're up to date! (NearBid v$currentVersionName)"
+        } else {
+            // Re-open the update dialog even if user dismissed it earlier this session
+            _dismissedUpdateVersion.value = null
+        }
     }
 
     fun setLocating(locating: Boolean, permissionGranted: Boolean) {

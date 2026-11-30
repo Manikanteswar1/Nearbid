@@ -630,5 +630,11 @@ service cloud.firestore {
 
       allow update, delete: if false;
     }
+
+    // 8. App Configuration (Read-only update metadata managed by admins)
+    match /appConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list, create, update, delete: if false;
+    }
   }
 }

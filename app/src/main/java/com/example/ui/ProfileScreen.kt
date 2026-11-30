@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,13 +67,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.PublicProfile
 import com.example.data.Review
 import com.example.data.ServiceCategory
 import com.example.data.TrustScoreCalculator
 import com.example.ui.theme.CyanAuroraGlow
-import com.example.ui.theme.TrustHighBg
-import com.example.ui.theme.TrustHighGreen
+import com.example.ui.theme.DarkTrustHighGreen
+import com.example.ui.theme.NearBidThemeTokens
 import com.example.viewmodel.UiState
 import kotlin.math.roundToInt
 
@@ -84,6 +86,8 @@ fun ProfileScreen(
     fallbackName: String,
     fallbackEmail: String?,
     isBusy: Boolean,
+    updateAvailableVersion: String? = null,
+    onCheckForUpdates: () -> Unit = {},
     onUpdateProfile: (name: String, bio: String, skills: List<String>, area: String) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
@@ -188,7 +192,7 @@ fun ProfileScreen(
                                         Icon(
                                             Icons.Rounded.VerifiedUser,
                                             contentDescription = "Verified account",
-                                            tint = Color(0xFF34D399),
+                                            tint = DarkTrustHighGreen,
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(Modifier.width(4.dp))
@@ -321,7 +325,7 @@ fun ProfileScreen(
                                                 text = skill,
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.primary,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                             )
                                         }
@@ -412,20 +416,101 @@ fun ProfileScreen(
                                 )
                             }
                             if (review.tags.isNotEmpty()) {
+                                val statusColors = NearBidThemeTokens.statusColors
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     review.tags.forEach { tag ->
-                                        Surface(shape = CircleShape, color = TrustHighBg) {
+                                        Surface(shape = CircleShape, color = statusColors.successContainer) {
                                             Text(
                                                 text = tag,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.SemiBold,
-                                                color = TrustHighGreen,
+                                                color = statusColors.onSuccessContainer,
                                                 modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            // App Version & Check for Updates Card
+            item(key = "app_updates") {
+                val statusColors = NearBidThemeTokens.statusColors
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (updateAvailableVersion != null) {
+                                    statusColors.successContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SystemUpdate,
+                                        contentDescription = "App updates",
+                                        tint = if (updateAvailableVersion != null) {
+                                            statusColors.onSuccessContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        },
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = "NearBid v${BuildConfig.VERSION_NAME}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (updateAvailableVersion != null) {
+                                        "New version $updateAvailableVersion available"
+                                    } else {
+                                        "Build ${BuildConfig.VERSION_CODE} • Check for app updates"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (updateAvailableVersion != null) {
+                                        statusColors.success
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(
+                            onClick = onCheckForUpdates,
+                            modifier = Modifier.testTag("check_updates_button")
+                        ) {
+                            Text(
+                                text = if (updateAvailableVersion != null) "Update" else "Check",
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }

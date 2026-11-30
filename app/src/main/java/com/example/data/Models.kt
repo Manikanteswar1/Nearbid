@@ -325,6 +325,44 @@ data class ChatThreadSummary(
     val lastMessageTime: Timestamp?
 )
 
+@Keep
+@IgnoreExtraProperties
+data class AppUpdateConfig(
+    @DocumentId val id: String = "",
+    val latestVersionCode: Long = 1L,
+    val latestVersionName: String = "1.0",
+    val minSupportedVersionCode: Long = 1L,
+    val forceUpdate: Boolean = false,
+    val title: String = "Update Available",
+    val releaseNotes: String = "",
+    val downloadUrl: String = ""
+)
+
+enum class UpdateStatus {
+    UP_TO_DATE,
+    OPTIONAL_UPDATE,
+    FORCE_UPDATE
+}
+
+object AppUpdateChecker {
+    fun evaluate(currentVersionCode: Int, config: AppUpdateConfig?): UpdateStatus {
+        if (config == null) return UpdateStatus.UP_TO_DATE
+        val current = currentVersionCode.toLong()
+        val hasNewerVersion = config.latestVersionCode > current || config.minSupportedVersionCode > current
+        if (!hasNewerVersion) return UpdateStatus.UP_TO_DATE
+        return if (config.forceUpdate || current < config.minSupportedVersionCode) {
+            UpdateStatus.FORCE_UPDATE
+        } else {
+            UpdateStatus.OPTIONAL_UPDATE
+        }
+    }
+
+    fun isSafeDownloadUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        return trimmed.startsWith("https://") || trimmed.startsWith("market://")
+    }
+}
+
 enum class NearbyRadiusFilter(val label: String, val maxKm: Double?) {
     ALL("All Nearby", null),
     KM_2("Within 2 km", 2.0),

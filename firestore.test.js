@@ -767,5 +767,38 @@ test("Chat message notification batch mark-read clears unread chat badge cleanly
   }
 });
 
+test("AppConfig: signed-in user can get appConfig/android; unauthenticated and all client writes/lists are denied", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("appConfig").doc("android").set({
+      latestVersionCode: 2,
+      latestVersionName: "1.1",
+      minSupportedVersionCode: 1,
+      forceUpdate: false,
+      title: "Update Available",
+      releaseNotes: "Simpler payment page and improved contrast.",
+      downloadUrl: "https://example.com/nearbid-v1.1.apk",
+    });
+  });
+
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+
+  // Signed-in user can get single doc
+  await assertSucceeds(aliceDb.collection("appConfig").doc("android").get());
+  // Unauthenticated read denied
+  await assertFails(anonDb.collection("appConfig").doc("android").get());
+  // Collection list denied
+  await assertFails(aliceDb.collection("appConfig").get());
+  // Client create/update/delete denied
+  await assertFails(
+    aliceDb.collection("appConfig").doc("android").update({ latestVersionCode: 99 })
+  );
+  await assertFails(
+    aliceDb.collection("appConfig").doc("other").set({ latestVersionCode: 2 })
+  );
+  await assertFails(aliceDb.collection("appConfig").doc("android").delete());
+});
+
+
 
 

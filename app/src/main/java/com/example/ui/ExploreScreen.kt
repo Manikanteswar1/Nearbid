@@ -83,7 +83,8 @@ import com.example.data.GeoUtils
 import com.example.data.NearbyRadiusFilter
 import com.example.data.ServiceCategory
 import com.example.ui.theme.CyanAuroraGlow
-import com.example.ui.theme.TrustHighGreen
+import com.example.ui.theme.DarkTrustHighGreen
+import com.example.ui.theme.NearBidThemeTokens
 import com.example.viewmodel.ExploreFilterState
 import com.example.viewmodel.FeedSortMode
 import com.example.viewmodel.UiState
@@ -179,7 +180,7 @@ fun ExploreScreen(
                                             color = CyanAuroraGlow
                                         )
                                     } else if (locationState.hasGpsFix) {
-                                        PulsingLiveDot(color = Color(0xFF34D399), dotSize = 7.dp)
+                                        PulsingLiveDot(color = DarkTrustHighGreen, dotSize = 7.dp)
                                     } else {
                                         Icon(
                                             imageVector = Icons.Rounded.MyLocation,
@@ -265,7 +266,7 @@ fun ExploreScreen(
                                             if (unreadNotificationCount > 0) {
                                                 Badge(
                                                     containerColor = MaterialTheme.colorScheme.secondary,
-                                                    contentColor = Color.White
+                                                    contentColor = MaterialTheme.colorScheme.onSecondary
                                                 ) {
                                                     Text(
                                                         if (unreadNotificationCount > 9) "9+"
@@ -362,6 +363,7 @@ fun ExploreScreen(
                                     animationSpec = tween(200),
                                     label = "radiusPillBorder"
                                 )
+                                val pillContentColor = if (selected) MaterialTheme.colorScheme.onSecondary else Color.White
                                 Surface(
                                     shape = CircleShape,
                                     color = pillBg,
@@ -384,7 +386,7 @@ fun ExploreScreen(
                                             Icon(
                                                 Icons.Rounded.LocationOn,
                                                 contentDescription = null,
-                                                tint = Color.White,
+                                                tint = pillContentColor,
                                                 modifier = Modifier.size(14.dp)
                                             )
                                             Spacer(Modifier.width(3.dp))
@@ -393,7 +395,7 @@ fun ExploreScreen(
                                             text = radius.label,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            color = Color.White
+                                            color = pillContentColor
                                         )
                                     }
                                 }
@@ -559,7 +561,7 @@ fun ExploreScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                PulsingLiveDot(color = TrustHighGreen, dotSize = 6.dp)
+                                PulsingLiveDot(color = NearBidThemeTokens.statusColors.success, dotSize = 6.dp)
                                 Text(
                                     text = "${sortedBounties.size} open task${if (sortedBounties.size == 1) "" else "s"} near you",
                                     style = MaterialTheme.typography.labelLarge,
