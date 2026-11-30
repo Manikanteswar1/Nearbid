@@ -43,7 +43,9 @@ jobs:
           gradle-version: '9.3.1'
           validate-wrappers: false
 
-      - name: Restore debug keystore
+      - name: Restore debug keystore & Firebase config
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ ! -f debug.keystore ]; then
             if [ -s debug.keystore.base64 ]; then
@@ -56,8 +58,11 @@ jobs:
               -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
-          keytool -list -keystore debug.keystore -storepass android
-          ls -la .env.example app/google-services.json 2>&1 || true
+          if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Restored app/google-services.json from GitHub secret."
+          fi
+          ls -la .env.example app/google-services.json debug.keystore 2>&1 || true
 
       - name: Build Debug APK
         run: >
