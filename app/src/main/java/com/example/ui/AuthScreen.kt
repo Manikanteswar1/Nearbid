@@ -88,6 +88,7 @@ import com.example.ui.theme.NearBidThemeTokens
 
 @Composable
 fun AuthScreen(
+    allowAutoSignIn: Boolean = true,
     onAuthSuccess: (displayNameOverride: String?) -> Unit
 ) {
     val context = LocalContext.current
@@ -95,7 +96,7 @@ fun AuthScreen(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     var isLoading by remember { mutableStateOf(false) }
-    var isCheckingAuto by remember { mutableStateOf(true) }
+    var isCheckingAuto by remember { mutableStateOf(allowAutoSignIn) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
 
@@ -113,7 +114,11 @@ fun AuthScreen(
         )
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(allowAutoSignIn) {
+        if (!allowAutoSignIn) {
+            isCheckingAuto = false
+            return@LaunchedEffect
+        }
         attemptAutoSignIn(
             context = context,
             credentialManager = credentialManager,

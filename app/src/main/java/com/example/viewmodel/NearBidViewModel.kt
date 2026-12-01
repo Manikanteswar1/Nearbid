@@ -29,6 +29,8 @@ import com.example.data.UpdateStatus
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -36,6 +38,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -103,14 +107,24 @@ class NearBidViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    // Immediately detaches all Firestore snapshot listeners before Firebase.auth.signOut() runs
+    private val _sessionActive = MutableStateFlow(true)
+    private val sessionJobs = mutableListOf<Job>()
+
     // Two-tier Flow error unwrapping: unwraps FirebaseFirestoreException from CancellationException causes
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun <T> Flow<T>.toUiStateFlow(label: String): StateFlow<UiState<T>> =
-        map<T, UiState<T>> { UiState.Success(it) }
+        _sessionActive
+            .flatMapLatest { active ->
+                if (!active) emptyFlow() else this@toUiStateFlow
+            }
+            .map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
                 val firestoreError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
                     .firstOrNull()
                 if (firestoreError == null && error is CancellationException) throw error
+                if (!_sessionActive.value) return@catch
                 val rootError = firestoreError ?: error
                 Log.w(TAG, "Error observing $label", rootError)
                 emit(UiState.Error(rootError.localizedMessage ?: "Failed to load $label"))
@@ -153,9 +167,12 @@ class NearBidViewModel(
 
     private val _githubUpdateConfig = MutableStateFlow<AppUpdateConfig?>(null)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     val appUpdateConfig: StateFlow<AppUpdateConfig?> =
         combine(
-            repository.observeAppUpdateConfig(currentUserId),
+            _sessionActive.flatMapLatest { active ->
+                if (!active) emptyFlow() else repository.observeAppUpdateConfig(currentUserId)
+            },
             _githubUpdateConfig
         ) { firestoreConfig, githubConfig ->
             GitHubReleaseUpdater.mergeUpdateConfigs(firestoreConfig, githubConfig)
@@ -167,7 +184,7 @@ class NearBidViewModel(
     private val lastSyncedLowestByBounty = mutableMapOf<String, Long>()
 
     init {
-        viewModelScope.launch {
+        sessionJobs += viewModelScope.launch {
             repository.ensureUserProfiles(
                 displayName = currentUserName,
                 email = currentUserEmail,
@@ -177,7 +194,7 @@ class NearBidViewModel(
 
         // Check GitHub Releases automatically on startup so installed GitHub APKs receive updates
         if (BuildConfig.GITHUB_REPO.isNotBlank()) {
-            viewModelScope.launch {
+            sessionJobs += viewModelScope.launch {
                 val release = GitHubReleaseUpdater.fetchLatestRelease(BuildConfig.GITHUB_REPO)
                 if (release != null) {
                     _githubUpdateConfig.value = release
@@ -186,7 +203,7 @@ class NearBidViewModel(
         }
 
         // Requester-side live reconciliation: keeps bounty.lowestBidAmount exact when any bidder raises, withdraws, or is rejected
-        viewModelScope.launch {
+        sessionJobs += viewModelScope.launch {
             combine(myPostedBountiesState, incomingBidsState) { postedState, bidsState ->
                 val posted = (postedState as? UiState.Success)?.data ?: return@combine emptyList<Pair<String, Long>>()
                 val bids = (bidsState as? UiState.Success)?.data ?: return@combine emptyList<Pair<String, Long>>()
@@ -211,7 +228,7 @@ class NearBidViewModel(
         }
 
         // Bidder-side reconciliation: if another bidder raised the lowest bid above our active pending bid, sync down to ours
-        viewModelScope.launch {
+        sessionJobs += viewModelScope.launch {
             combine(openBountiesState, myBidsState) { openState, myBidsUi ->
                 val openBounties = (openState as? UiState.Success)?.data ?: return@combine emptyList<Pair<String, Long>>()
                 val myBids = (myBidsUi as? UiState.Success)?.data ?: return@combine emptyList<Pair<String, Long>>()
@@ -239,6 +256,21 @@ class NearBidViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Detaches all Firestore snapshot listeners and cancels background reconciliation jobs
+     * synchronously BEFORE Firebase.auth.signOut() invalidates the auth token.
+     */
+    fun shutdownSession() {
+        _sessionActive.value = false
+        sessionJobs.forEach { it.cancel() }
+        sessionJobs.clear()
+    }
+
+    override fun onCleared() {
+        shutdownSession()
+        super.onCleared()
     }
 
     fun clearSnackbar() {
@@ -853,6 +885,6 @@ class NearBidViewModel(
 
     private companion object {
         const val TAG = "NearBidViewModel"
-        const val STOP_TIMEOUT_MILLIS = 5000L
+        const val STOP_TIMEOUT_MILLIS = 0L
     }
 }

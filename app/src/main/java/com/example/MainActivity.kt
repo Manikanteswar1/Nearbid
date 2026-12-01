@@ -24,6 +24,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -65,11 +67,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -148,48 +152,89 @@ private enum class ShellLayer {
 
 @Composable
 fun AppContent() {
+    val context = LocalContext.current
+    val appScope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var signupDisplayName by remember { mutableStateOf<String?>(null) }
+    var authSessionEpoch by remember { mutableIntStateOf(0) }
+    var isSigningOut by remember { mutableStateOf(false) }
+    var skipAutoSignIn by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-            if (auth.currentUser == null) {
+            val nextUser = auth.currentUser
+            if (nextUser == null) {
                 signupDisplayName = null
+            } else if (currentUser?.uid != nextUser.uid) {
+                // Bump epoch on every fresh sign-in / account switch so ViewModel is never reused stale
+                authSessionEpoch += 1
+            }
+            if (!isSigningOut) {
+                currentUser = nextUser
             }
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    AnimatedContent(
-        targetState = currentUser?.uid,
-        transitionSpec = {
-            (fadeIn(tween(320, easing = FastOutSlowInEasing)) +
-                scaleIn(initialScale = 0.97f, animationSpec = tween(320, easing = FastOutSlowInEasing)))
-                .togetherWith(fadeOut(tween(220)))
-        },
-        label = "authShellTransition"
-    ) { uid ->
-        val user = currentUser
-        if (uid == null || user == null) {
+    val user = currentUser
+    val uid = user?.uid
+    when {
+        isSigningOut -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        uid == null -> {
             AuthScreen(
+                allowAutoSignIn = !skipAutoSignIn,
                 onAuthSuccess = { chosenName ->
                     if (!chosenName.isNullOrBlank()) {
                         signupDisplayName = chosenName
                     }
-                    currentUser = Firebase.auth.currentUser
+                    skipAutoSignIn = false
+                    val signedIn = Firebase.auth.currentUser
+                    if (signedIn != null && signedIn.uid != currentUser?.uid) {
+                        authSessionEpoch += 1
+                        currentUser = signedIn
+                    }
                 }
             )
-        } else {
-            key(uid) {
+        }
+        else -> {
+            val sessionKey = "${uid}_${authSessionEpoch}"
+            key(sessionKey) {
                 NearBidAuthenticatedShell(
+                    sessionKey = sessionKey,
                     currentUserId = uid,
                     currentUserName = user.displayName?.ifBlank { null }
                         ?: signupDisplayName?.ifBlank { null }
                         ?: user.email?.substringBefore("@")
                         ?: "Neighbor",
-                    currentUserEmail = user.email
+                    currentUserEmail = user.email,
+                    onRequestSignOut = {
+                        // Authenticated shell is unmounted immediately BEFORE Firebase.auth.signOut()
+                        // so no Firestore snapshot listener stays alive with an invalidated token.
+                        isSigningOut = true
+                        skipAutoSignIn = true
+                        signupDisplayName = null
+                        signOutUser(
+                            credentialManager = credentialManager,
+                            scope = appScope,
+                            onSignOutComplete = {
+                                authSessionEpoch += 1
+                                currentUser = null
+                                isSigningOut = false
+                            }
+                        )
+                    }
                 )
             }
         }
@@ -198,16 +243,17 @@ fun AppContent() {
 
 @Composable
 private fun NearBidAuthenticatedShell(
+    sessionKey: String,
     currentUserId: String,
     currentUserName: String,
-    currentUserEmail: String?
+    currentUserEmail: String?,
+    onRequestSignOut: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: NearBidViewModel = viewModel(
-        key = currentUserId,
+        key = sessionKey,
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -891,10 +937,8 @@ private fun NearBidAuthenticatedShell(
                                                 viewModel.updateMyProfile(name, bio, skills, area) {}
                                             },
                                             onSignOut = {
-                                                signOutUser(
-                                                    credentialManager = credentialManager,
-                                                    scope = scope
-                                                )
+                                                viewModel.shutdownSession()
+                                                onRequestSignOut()
                                             }
                                         )
                                     }

@@ -11,11 +11,13 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.tasks.await
 
 class NearBidRepository(
@@ -33,17 +35,41 @@ class NearBidRepository(
             ?: throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
     }
 
+    private fun isActiveSession(expectedUid: String): Boolean {
+        return expectedUid.isNotBlank() && auth.currentUser?.uid == expectedUid
+    }
+
     private fun <T> Flow<T>.logFirestoreErrors(
         operationType: OperationType,
         path: String,
         expectedUid: String
-    ): Flow<T> = catch { error ->
+    ): Flow<T> = retryWhen { cause, attempt ->
+        val firestoreError = generateSequence(cause) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        val isPermissionDenied = firestoreError?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+        val activeUser = auth.currentUser
+        // Right after rapid logout/login or account switching, Firestore's gRPC auth token
+        // provider can transiently emit PERMISSION_DENIED before the new token propagates.
+        if (isPermissionDenied && activeUser != null && activeUser.uid == expectedUid && attempt < 2L) {
+            runCatching { activeUser.getIdToken(true).await() }
+            delay(350L * (attempt + 1L))
+            true
+        } else {
+            false
+        }
+    }.catch { error ->
         val firestoreError = generateSequence(error) { it.cause }
             .filterIsInstance<FirebaseFirestoreException>()
             .firstOrNull()
         if (firestoreError == null && error is CancellationException) throw error
+        // If user already signed out or switched accounts during teardown, end cleanly
+        // instead of emitting a stale PERMISSION_DENIED into UI state.
+        if (!isActiveSession(expectedUid)) {
+            return@catch
+        }
         val exceptionToLog = firestoreError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == expectedUid) {
+        if (exceptionToLog != null) {
             handleFirestoreError(exceptionToLog, operationType, path)
         }
         throw error
@@ -52,7 +78,7 @@ class NearBidRepository(
     // --- REALTIME OBSERVATION STREAMS (Matched 1:1 with firestore.rules allow list/get) ---
 
     fun observeOpenBounties(currentUserId: String): Flow<List<Bounty>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "bounties"
         emitAll(
             db.collection("bounties")
@@ -66,7 +92,7 @@ class NearBidRepository(
     }
 
     fun observeMyPostedBounties(currentUserId: String): Flow<List<Bounty>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "bounties"
         emitAll(
             db.collection("bounties")
@@ -80,7 +106,7 @@ class NearBidRepository(
     }
 
     fun observeMyAssignedBounties(currentUserId: String): Flow<List<Bounty>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "bounties"
         emitAll(
             db.collection("bounties")
@@ -94,7 +120,7 @@ class NearBidRepository(
     }
 
     fun observeMyBids(currentUserId: String): Flow<List<Bid>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "bids"
         emitAll(
             db.collection("bids")
@@ -108,7 +134,7 @@ class NearBidRepository(
     }
 
     fun observeIncomingBids(currentUserId: String): Flow<List<Bid>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "bids"
         emitAll(
             db.collection("bids")
@@ -122,7 +148,7 @@ class NearBidRepository(
     }
 
     fun observeMyPublicProfile(currentUserId: String): Flow<PublicProfile?> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "publicProfiles/$currentUserId"
         emitAll(
             db.collection("publicProfiles").document(currentUserId)
@@ -137,7 +163,7 @@ class NearBidRepository(
     }
 
     fun observeReceivedReviews(currentUserId: String): Flow<List<Review>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "reviews"
         emitAll(
             db.collection("reviews")
@@ -151,7 +177,7 @@ class NearBidRepository(
     }
 
     fun observeGivenReviews(currentUserId: String): Flow<List<Review>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "reviews"
         emitAll(
             db.collection("reviews")
@@ -165,7 +191,7 @@ class NearBidRepository(
     }
 
     fun observeNotifications(currentUserId: String): Flow<List<AppNotification>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "notifications"
         emitAll(
             db.collection("notifications")
@@ -179,7 +205,7 @@ class NearBidRepository(
     }
 
     fun observeMyMessages(currentUserId: String): Flow<List<ChatMessage>> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         val path = "messages"
         emitAll(
             db.collection("messages")
@@ -193,7 +219,7 @@ class NearBidRepository(
     }
 
     fun observeAppUpdateConfig(currentUserId: String): Flow<AppUpdateConfig?> = flow {
-        if (currentUserId.isBlank()) return@flow
+        if (!isActiveSession(currentUserId)) return@flow
         emitAll(
             db.collection("appConfig").document("android")
                 .snapshots()
@@ -240,6 +266,8 @@ class NearBidRepository(
         var docPath = "publicProfiles"
         return try {
             val uid = requireUserId()
+            // Ensure fresh auth token is ready right after sign-in/account switch before first Firestore call
+            runCatching { auth.currentUser?.getIdToken(false)?.await() }
             val safeName = displayName.trim().ifBlank { "Community Member" }.take(60)
             val safeArea = initialArea.trim().take(80)
 
