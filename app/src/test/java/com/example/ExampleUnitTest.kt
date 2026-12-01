@@ -339,4 +339,51 @@ class ExampleUnitTest {
         val creatorReview = com.example.data.Review(id = "r2", reviewRole = "CREATOR")
         assertEquals(com.example.data.ReviewRole.CREATOR, creatorReview.reviewRoleEnum)
     }
+
+    @Test
+    fun githubReleaseUpdater_extractsVersionAndMergesWithFirestore() {
+        assertEquals(
+            114L,
+            com.example.data.GitHubReleaseUpdater.extractVersionCode(
+                tagName = "v1.0.14",
+                body = "Fixed Google Sign-In and map view\n\n<!-- versionCode:114 -->"
+            )
+        )
+        assertEquals(
+            125L,
+            com.example.data.GitHubReleaseUpdater.extractVersionCode(
+                tagName = "v1.0.25",
+                body = "Release without marker"
+            )
+        )
+
+        val githubCfg = com.example.data.AppUpdateConfig(
+            latestVersionCode = 114L,
+            latestVersionName = "v1.0.14",
+            minSupportedVersionCode = 1L,
+            forceUpdate = false,
+            downloadUrl = "https://github.com/user/Nearbid/releases/download/v1.0.14/NearBid-v1.0.14.apk"
+        )
+        assertEquals(
+            com.example.data.UpdateStatus.OPTIONAL_UPDATE,
+            com.example.data.AppUpdateChecker.evaluate(currentVersionCode = 113, config = githubCfg)
+        )
+        assertEquals(
+            com.example.data.UpdateStatus.UP_TO_DATE,
+            com.example.data.AppUpdateChecker.evaluate(currentVersionCode = 114, config = githubCfg)
+        )
+
+        // Merging prefers newer GitHub version while preserving Firestore forceUpdate flag
+        val firestoreCfg = com.example.data.AppUpdateConfig(
+            latestVersionCode = 110L,
+            latestVersionName = "v1.0.10",
+            minSupportedVersionCode = 105L,
+            forceUpdate = true
+        )
+        val merged = com.example.data.GitHubReleaseUpdater.mergeUpdateConfigs(firestoreCfg, githubCfg)
+        assertNotNull(merged)
+        assertEquals(114L, merged!!.latestVersionCode)
+        assertEquals(105L, merged.minSupportedVersionCode)
+        assertTrue(merged.forceUpdate)
+    }
 }

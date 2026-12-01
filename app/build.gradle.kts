@@ -16,8 +16,12 @@ android {
     applicationId = "com.aistudio.nearbid.xkqvmz"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode = System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+    val ciVersionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+    val ciGithubRepo = System.getenv("GITHUB_REPOSITORY")?.takeIf { it.isNotBlank() } ?: ""
+    versionCode = ciVersionCode ?: 1
+    versionName = ciVersionName ?: "1.0"
+    buildConfigField("String", "GITHUB_REPO", "\"${ciGithubRepo.replace("\"", "")}\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

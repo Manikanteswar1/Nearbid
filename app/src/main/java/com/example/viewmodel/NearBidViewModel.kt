@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.AppNotification
 import com.example.data.AppUpdateChecker
 import com.example.data.AppUpdateConfig
@@ -13,6 +14,7 @@ import com.example.data.BountyStatus
 import com.example.data.ChatMessage
 import com.example.data.ChatThreadSummary
 import com.example.data.GeoUtils
+import com.example.data.GitHubReleaseUpdater
 import com.example.data.LowestBidCalculator
 import com.example.data.NearBidRepository
 import com.example.data.NearbyRadiusFilter
@@ -149,9 +151,15 @@ class NearBidViewModel(
     val messagesState: StateFlow<UiState<List<ChatMessage>>> =
         repository.observeMyMessages(currentUserId).toUiStateFlow("messages")
 
+    private val _githubUpdateConfig = MutableStateFlow<AppUpdateConfig?>(null)
+
     val appUpdateConfig: StateFlow<AppUpdateConfig?> =
-        repository.observeAppUpdateConfig(currentUserId)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
+        combine(
+            repository.observeAppUpdateConfig(currentUserId),
+            _githubUpdateConfig
+        ) { firestoreConfig, githubConfig ->
+            GitHubReleaseUpdater.mergeUpdateConfigs(firestoreConfig, githubConfig)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), null)
 
     private val _dismissedUpdateVersion = MutableStateFlow<Long?>(null)
     val dismissedUpdateVersion: StateFlow<Long?> = _dismissedUpdateVersion.asStateFlow()
@@ -165,6 +173,16 @@ class NearBidViewModel(
                 email = currentUserEmail,
                 initialArea = _locationState.value.areaName
             )
+        }
+
+        // Check GitHub Releases automatically on startup so installed GitHub APKs receive updates
+        if (BuildConfig.GITHUB_REPO.isNotBlank()) {
+            viewModelScope.launch {
+                val release = GitHubReleaseUpdater.fetchLatestRelease(BuildConfig.GITHUB_REPO)
+                if (release != null) {
+                    _githubUpdateConfig.value = release
+                }
+            }
         }
 
         // Requester-side live reconciliation: keeps bounty.lowestBidAmount exact when any bidder raises, withdraws, or is rejected
@@ -236,13 +254,22 @@ class NearBidViewModel(
     }
 
     fun checkForUpdateManually(currentVersionCode: Int, currentVersionName: String) {
-        val config = appUpdateConfig.value
-        val status = AppUpdateChecker.evaluate(currentVersionCode, config)
-        if (status == UpdateStatus.UP_TO_DATE) {
-            _snackbarMessage.value = "You're up to date! (NearBid v$currentVersionName)"
-        } else {
-            // Re-open the update dialog even if user dismissed it earlier this session
-            _dismissedUpdateVersion.value = null
+        viewModelScope.launch {
+            val freshGithub = if (BuildConfig.GITHUB_REPO.isNotBlank()) {
+                GitHubReleaseUpdater.fetchLatestRelease(BuildConfig.GITHUB_REPO)?.also {
+                    _githubUpdateConfig.value = it
+                }
+            } else {
+                null
+            }
+            val config = GitHubReleaseUpdater.mergeUpdateConfigs(appUpdateConfig.value, freshGithub)
+            val status = AppUpdateChecker.evaluate(currentVersionCode, config)
+            if (status == UpdateStatus.UP_TO_DATE) {
+                _snackbarMessage.value = "You're up to date! (NearBid v$currentVersionName)"
+            } else {
+                // Re-open the update dialog even if user dismissed it earlier this session
+                _dismissedUpdateVersion.value = null
+            }
         }
     }
 
