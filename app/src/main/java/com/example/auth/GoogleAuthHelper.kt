@@ -5,9 +5,14 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CreatePasswordRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPasswordOption
+import androidx.credentials.PasswordCredential
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
@@ -95,7 +100,8 @@ fun signInWithEmail(
     password: String,
     scope: CoroutineScope,
     onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit
+    onAuthError: (String) -> Unit,
+    onCredentialsReady: ((email: String, password: String) -> Unit)? = null
 ) {
     val validationError = EmailAuthValidator.validateSignIn(email, password)
     if (validationError != null) {
@@ -105,7 +111,10 @@ fun signInWithEmail(
     val cleanEmail = email.trim()
     scope.launch {
         try {
-            Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
+            withContext(NonCancellable) {
+                Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
+                onCredentialsReady?.invoke(cleanEmail, password)
+            }
             onAuthSuccess()
         } catch (e: Exception) {
             Log.e("Auth", "Email sign-in failed: ${e.javaClass.simpleName}")
@@ -121,7 +130,8 @@ fun signUpWithEmail(
     confirmPassword: String,
     scope: CoroutineScope,
     onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit
+    onAuthError: (String) -> Unit,
+    onCredentialsReady: ((email: String, password: String) -> Unit)? = null
 ) {
     val validationError = EmailAuthValidator.validateSignUp(
         displayName = displayName,
@@ -137,16 +147,19 @@ fun signUpWithEmail(
     val cleanEmail = email.trim()
     scope.launch {
         try {
-            val result = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
-            val user = result.user
-            if (user != null) {
-                runCatching {
-                    user.updateProfile(
-                        userProfileChangeRequest {
-                            this.displayName = cleanName
-                        }
-                    ).await()
+            withContext(NonCancellable) {
+                val result = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+                val user = result.user
+                if (user != null) {
+                    runCatching {
+                        user.updateProfile(
+                            userProfileChangeRequest {
+                                this.displayName = cleanName
+                            }
+                        ).await()
+                    }
                 }
+                onCredentialsReady?.invoke(cleanEmail, password)
             }
             onAuthSuccess()
         } catch (e: Exception) {
@@ -285,6 +298,85 @@ fun onGoogleSignInClicked(
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+        }
+    }
+}
+
+/**
+ * Prompts Google Password Manager (via Android Credential Manager) to save the user's
+ * email & password right after successful email sign-in or account creation.
+ */
+suspend fun savePasswordToGoogle(
+    context: Context,
+    credentialManager: CredentialManager,
+    email: String,
+    password: String
+) {
+    val cleanEmail = email.trim()
+    if (cleanEmail.isBlank() || password.isBlank()) return
+    val activity = context.findActivity() ?: return
+    withContext(NonCancellable) {
+        try {
+            val request = CreatePasswordRequest(
+                id = cleanEmail,
+                password = password
+            )
+            credentialManager.createCredential(
+                context = activity,
+                request = request
+            )
+            Log.d("Auth", "Password saved to Google Password Manager")
+        } catch (e: CreateCredentialCancellationException) {
+            Log.d("Auth", "User declined saving password to Google: ${e.message}")
+        } catch (e: CreateCredentialException) {
+            Log.w("Auth", "Could not save password to Google Password Manager: ${e.type} - ${e.message}")
+        } catch (e: Exception) {
+            Log.w("Auth", "Unexpected error saving password: ${e.message}")
+        }
+    }
+}
+
+/**
+ * Opens Google Password Manager with a single-option GetPasswordOption request so users
+ * can sign in with a previously saved NearBid email & password in one tap.
+ */
+fun onUseSavedPasswordClicked(
+    context: Context,
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onPasswordSelected: (email: String, password: String) -> Unit,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    onCancelled: () -> Unit = {}
+) {
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(GetPasswordOption())
+        .build()
+
+    scope.launch {
+        try {
+            val activity = context.findActivity()
+            if (activity == null) {
+                onAuthError("Unable to open saved passwords from this screen.")
+                return@launch
+            }
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred is PasswordCredential) {
+                onPasswordSelected(cred.id, cred.password)
+                Firebase.auth.signInWithEmailAndPassword(cred.id.trim(), cred.password).await()
+                onAuthSuccess()
+            } else {
+                onAuthError("No saved password selected.")
+            }
+        } catch (e: GetCredentialCancellationException) {
+            Log.d("Auth", "Saved password picker cancelled: ${e.message}")
+            onCancelled()
+        } catch (e: NoCredentialException) {
+            Log.d("Auth", "No saved passwords found in Google Password Manager")
+            onAuthError("No saved NearBid password found in Google Password Manager yet.")
+        } catch (e: Exception) {
+            Log.e("Auth", "Saved password sign-in failed", e)
+            onAuthError(friendlyAuthError(e, isSignUp = false))
         }
     }
 }

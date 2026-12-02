@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
@@ -80,6 +81,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
+import com.example.auth.onUseSavedPasswordClicked
 import com.example.auth.sendPasswordReset
 import com.example.auth.signInWithEmail
 import com.example.auth.signUpWithEmail
@@ -89,6 +91,7 @@ import com.example.ui.theme.NearBidThemeTokens
 @Composable
 fun AuthScreen(
     allowAutoSignIn: Boolean = true,
+    onSavePassword: (email: String, password: String) -> Unit = { _, _ -> },
     onAuthSuccess: (displayNameOverride: String?) -> Unit
 ) {
     val context = LocalContext.current
@@ -397,7 +400,49 @@ fun AuthScreen(
                             enter = expandVertically(tween(200)) + fadeIn(tween(200)),
                             exit = shrinkVertically(tween(180)) + fadeOut(tween(160))
                         ) {
-                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        errorMessage = null
+                                        infoMessage = null
+                                        isLoading = true
+                                        onUseSavedPasswordClicked(
+                                            context = context,
+                                            credentialManager = credentialManager,
+                                            scope = scope,
+                                            onPasswordSelected = { savedEmail, savedPass ->
+                                                email = savedEmail
+                                                password = savedPass
+                                            },
+                                            onAuthSuccess = {
+                                                isLoading = false
+                                                onAuthSuccess(null)
+                                            },
+                                            onAuthError = { msg ->
+                                                isLoading = false
+                                                errorMessage = msg
+                                            },
+                                            onCancelled = {
+                                                isLoading = false
+                                            }
+                                        )
+                                    },
+                                    enabled = !isLoading && !isCheckingAuto,
+                                    modifier = Modifier.testTag("auth_saved_password_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Key,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Saved password")
+                                }
+
                                 TextButton(
                                     onClick = {
                                         errorMessage = null
@@ -444,7 +489,8 @@ fun AuthScreen(
                                         onAuthError = { msg ->
                                             isLoading = false
                                             errorMessage = msg
-                                        }
+                                        },
+                                        onCredentialsReady = onSavePassword
                                     )
                                 } else {
                                     signInWithEmail(
@@ -458,7 +504,8 @@ fun AuthScreen(
                                         onAuthError = { msg ->
                                             isLoading = false
                                             errorMessage = msg
-                                        }
+                                        },
+                                        onCredentialsReady = onSavePassword
                                     )
                                 }
                             },

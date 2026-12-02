@@ -605,7 +605,7 @@ fun ProfileScreen(
                                     text = if (updateAvailableVersion != null) {
                                         "New version $updateAvailableVersion available"
                                     } else {
-                                        "Build ${BuildConfig.VERSION_CODE} • Check for app updates"
+                                        "Check for app updates"
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (updateAvailableVersion != null) {

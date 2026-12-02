@@ -92,6 +92,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.savePasswordToGoogle
 import com.example.auth.signOutUser
 import com.example.data.AppUpdateChecker
 import com.example.data.BountyRules
@@ -200,6 +201,16 @@ fun AppContent() {
         uid == null -> {
             AuthScreen(
                 allowAutoSignIn = !skipAutoSignIn,
+                onSavePassword = { savedEmail, savedPassword ->
+                    appScope.launch {
+                        savePasswordToGoogle(
+                            context = context,
+                            credentialManager = credentialManager,
+                            email = savedEmail,
+                            password = savedPassword
+                        )
+                    }
+                },
                 onAuthSuccess = { chosenName ->
                     if (!chosenName.isNullOrBlank()) {
                         signupDisplayName = chosenName
