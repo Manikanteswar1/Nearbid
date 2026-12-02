@@ -75,7 +75,8 @@ data class UserLocationState(
     val sourceLabel: String = "",
     val hasGpsFix: Boolean = false,
     val isLocating: Boolean = false,
-    val permissionGranted: Boolean = false
+    val permissionGranted: Boolean = false,
+    val isDeviceLocationOff: Boolean = false
 )
 
 data class ExploreFilterState(
@@ -307,7 +308,21 @@ class NearBidViewModel(
 
     fun setLocating(locating: Boolean, permissionGranted: Boolean) {
         _locationState.update {
-            it.copy(isLocating = locating, permissionGranted = permissionGranted)
+            it.copy(
+                isLocating = locating,
+                permissionGranted = permissionGranted,
+                isDeviceLocationOff = if (locating) false else it.isDeviceLocationOff
+            )
+        }
+    }
+
+    fun setDeviceLocationOff(isOff: Boolean, permissionGranted: Boolean) {
+        _locationState.update {
+            it.copy(
+                isLocating = false,
+                permissionGranted = permissionGranted,
+                isDeviceLocationOff = isOff
+            )
         }
     }
 
@@ -325,7 +340,8 @@ class NearBidViewModel(
                     sourceLabel = resolved.sourceLabel,
                     hasGpsFix = GeoUtils.hasValidCoordinates(resolved.latitude, resolved.longitude),
                     isLocating = false,
-                    permissionGranted = true
+                    permissionGranted = true,
+                    isDeviceLocationOff = false
                 )
             }
         } else {

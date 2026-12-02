@@ -1,6 +1,8 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -82,7 +84,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -311,10 +316,73 @@ private fun NearBidAuthenticatedShell(
         }
     }
 
-    // System Notification Permission (Android 13+)
+    // System Notification Permission (Android 13+) — auto-asked after install, no manual toggle needed
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val appPrefs = remember(context) {
+        context.getSharedPreferences("nearbid_prefs", Context.MODE_PRIVATE)
+    }
     var hasNotifPermission by remember {
         mutableStateOf(NotificationHelper.hasNotificationPermission(context))
     }
+    var pendingGpsPromptAfterNotif by remember { mutableStateOf(false) }
+
+    // Location permission, Device GPS-off detection, and native "Turn on location" dialog
+    lateinit var fetchGps: (Boolean) -> Unit
+
+    val locationSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK || LocationHelper.isLocationServicesEnabled(context)) {
+            viewModel.setDeviceLocationOff(isOff = false, permissionGranted = true)
+            fetchGps(false)
+        } else {
+            viewModel.setDeviceLocationOff(isOff = true, permissionGranted = true)
+            viewModel.showMessage("Phone location (GPS) is turned off. Turn on Location to see nearby tasks.")
+        }
+    }
+
+    val enableDeviceLocation: () -> Unit = {
+        scope.launch {
+            val resolution = LocationHelper.checkLocationSettingsResolution(context)
+            if (resolution != null) {
+                try {
+                    locationSettingsLauncher.launch(resolution)
+                } catch (_: Exception) {
+                    LocationHelper.openLocationSettings(context)
+                }
+            } else if (!LocationHelper.isLocationServicesEnabled(context)) {
+                LocationHelper.openLocationSettings(context)
+            } else {
+                fetchGps(false)
+            }
+        }
+    }
+
+    fetchGps = { promptEnableIfOff ->
+        if (!LocationHelper.isLocationServicesEnabled(context)) {
+            viewModel.setDeviceLocationOff(isOff = true, permissionGranted = true)
+            if (promptEnableIfOff) {
+                enableDeviceLocation()
+            } else {
+                viewModel.showMessage("Phone location (GPS) is turned off. Turn on Location to see nearby tasks.")
+            }
+        } else {
+            viewModel.setLocating(locating = true, permissionGranted = true)
+            scope.launch {
+                val resolved = LocationHelper.fetchCurrentLocation(context)
+                viewModel.onLocationResolved(resolved)
+                if (resolved == null) {
+                    if (!LocationHelper.isLocationServicesEnabled(context)) {
+                        viewModel.setDeviceLocationOff(isOff = true, permissionGranted = true)
+                        if (promptEnableIfOff) enableDeviceLocation()
+                    } else {
+                        viewModel.showMessage("GPS fix unavailable right now—you can enter your area name manually.")
+                    }
+                }
+            }
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -322,9 +390,18 @@ private fun NearBidAuthenticatedShell(
         if (granted) {
             viewModel.showMessage("Phone alerts turned on!")
         }
+        if (pendingGpsPromptAfterNotif) {
+            pendingGpsPromptAfterNotif = false
+            if (LocationHelper.hasLocationPermission(context) &&
+                !LocationHelper.isLocationServicesEnabled(context)
+            ) {
+                enableDeviceLocation()
+            }
+        }
     }
     val requestNotificationPermission: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            appPrefs.edit().putBoolean("notif_permission_prompted", true).apply()
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             hasNotifPermission = true
@@ -351,25 +428,18 @@ private fun NearBidAuthenticatedShell(
         }
     }
 
-    // Location permission & real GPS fetch
-    val fetchGps: () -> Unit = {
-        viewModel.setLocating(locating = true, permissionGranted = true)
-        scope.launch {
-            val resolved = LocationHelper.fetchCurrentLocation(context)
-            viewModel.onLocationResolved(resolved)
-            if (resolved == null) {
-                viewModel.showMessage("GPS fix unavailable right now—you can enter your area name manually.")
-            }
-        }
-    }
-
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            grants.containsKey(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            hasNotifPermission = grants[Manifest.permission.POST_NOTIFICATIONS] == true
+        }
         val granted = grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true ||
             grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
         if (granted) {
-            fetchGps()
+            fetchGps(true)
         } else {
             viewModel.setLocating(locating = false, permissionGranted = false)
             viewModel.showMessage("Location permission denied. You can still enter your area manually.")
@@ -378,7 +448,7 @@ private fun NearBidAuthenticatedShell(
 
     val requestLocationAction: () -> Unit = {
         if (LocationHelper.hasLocationPermission(context)) {
-            fetchGps()
+            fetchGps(true)
         } else {
             locationPermissionLauncher.launch(
                 arrayOf(
@@ -389,8 +459,55 @@ private fun NearBidAuthenticatedShell(
         }
     }
 
+    // Automatically refresh GPS & notification states whenever returning from Android Settings / Quick Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasNotifPermission = NotificationHelper.hasNotificationPermission(context)
+                if (LocationHelper.hasLocationPermission(context)) {
+                    val gpsEnabled = LocationHelper.isLocationServicesEnabled(context)
+                    val cur = viewModel.locationState.value
+                    if (!gpsEnabled) {
+                        viewModel.setDeviceLocationOff(isOff = true, permissionGranted = true)
+                    } else if (cur.isDeviceLocationOff || !cur.hasGpsFix) {
+                        fetchGps(false)
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // First-launch permission orchestration: asks Location + Notification cleanly without overlapping dialogs
     LaunchedEffect(Unit) {
-        requestLocationAction()
+        val hasLoc = LocationHelper.hasLocationPermission(context)
+        val shouldAskNotif = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationHelper.hasNotificationPermission(context) &&
+            !appPrefs.getBoolean("notif_permission_prompted", false)
+
+        if (!hasLoc) {
+            val permissions = mutableListOf(
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+                Manifest.permission.ACCESS_FINE_LOCATION
+            )
+            if (shouldAskNotif) {
+                appPrefs.edit().putBoolean("notif_permission_prompted", true).apply()
+                permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            locationPermissionLauncher.launch(permissions.toTypedArray())
+        } else if (shouldAskNotif) {
+            appPrefs.edit().putBoolean("notif_permission_prompted", true).apply()
+            if (!LocationHelper.isLocationServicesEnabled(context)) {
+                viewModel.setDeviceLocationOff(isOff = true, permissionGranted = true)
+                pendingGpsPromptAfterNotif = true
+            } else {
+                fetchGps(false)
+            }
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            fetchGps(true)
+        }
     }
 
     // Navigation state
@@ -868,6 +985,7 @@ private fun NearBidAuthenticatedShell(
                                             filterState = filterState,
                                             sortedBounties = sortedOpenBounties,
                                             onRequestLocation = requestLocationAction,
+                                            onEnableDeviceLocation = enableDeviceLocation,
                                             onUpdateManualArea = { manualArea ->
                                                 viewModel.setLocating(
                                                     locating = true,

@@ -24,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Remove
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.GeoUtils
 import com.example.data.LocationHelper
 import com.example.data.ServiceCategory
+import com.example.ui.theme.NearBidThemeTokens
 import com.example.viewmodel.UserLocationState
 import kotlinx.coroutines.launch
 
@@ -349,6 +351,33 @@ fun PostBountyScreen(
                             )
                             Spacer(Modifier.width(4.dp))
                             Text(if (locationState.hasGpsFix) "Use My GPS" else "Detect GPS")
+                        }
+                    }
+                    if (locationState.permissionGranted && locationState.isDeviceLocationOff) {
+                        val statusColors = NearBidThemeTokens.statusColors
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = statusColors.warningContainer,
+                            border = BorderStroke(1.dp, statusColors.warning.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocationOff,
+                                    contentDescription = "Location off",
+                                    tint = statusColors.onWarningContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Phone Location (GPS) is turned off. Tap Detect GPS to turn it on.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = statusColors.onWarningContainer
+                                )
+                            }
                         }
                     }
                     OutlinedTextField(

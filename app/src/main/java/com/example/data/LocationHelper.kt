@@ -3,6 +3,7 @@ package com.example.data
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Address
 import android.location.Geocoder
@@ -10,12 +11,17 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
+import androidx.activity.result.IntentSenderRequest
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
+import com.google.android.gms.common.api.ResolvableApiException
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.Dispatchers
@@ -52,9 +58,56 @@ object LocationHelper {
         return coarse || fine
     }
 
+    /**
+     * Returns true when device-level Location (GPS / Network location switch) is turned ON.
+     */
+    fun isLocationServicesEnabled(context: Context): Boolean {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+            ?: return false
+        return runCatching { LocationManagerCompat.isLocationEnabled(lm) }.getOrDefault(false)
+    }
+
+    /**
+     * Checks Google Play Services Location Settings and returns an [IntentSenderRequest]
+     * to show Android's native "Turn on device location" dialog if GPS/Location is off.
+     * Returns null if already satisfied or if no in-app resolution is available.
+     */
+    suspend fun checkLocationSettingsResolution(context: Context): IntentSenderRequest? {
+        return try {
+            val locationRequest = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5_000L)
+                .setMinUpdateIntervalMillis(2_000L)
+                .build()
+            val settingsRequest = LocationSettingsRequest.Builder()
+                .addLocationRequest(locationRequest)
+                .setAlwaysShow(true)
+                .build()
+            LocationServices.getSettingsClient(context)
+                .checkLocationSettings(settingsRequest)
+                .await()
+            null
+        } catch (e: ResolvableApiException) {
+            IntentSenderRequest.Builder(e.resolution).build()
+        } catch (e: Exception) {
+            Log.w(TAG, "checkLocationSettings failed: ${e.message}")
+            null
+        }
+    }
+
+    fun openLocationSettings(context: Context) {
+        try {
+            val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not open location settings: ${e.message}")
+        }
+    }
+
     @SuppressLint("MissingPermission")
     suspend fun fetchCurrentLocation(context: Context): ResolvedLocation? {
         if (!hasLocationPermission(context)) return null
+        if (!isLocationServicesEnabled(context)) return null
         val fusedClient = LocationServices.getFusedLocationProviderClient(context)
 
         var source = "Live GPS"

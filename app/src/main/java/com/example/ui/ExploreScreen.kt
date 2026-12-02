@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.LocationOff
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
@@ -46,6 +47,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -100,6 +102,7 @@ fun ExploreScreen(
     filterState: ExploreFilterState,
     sortedBounties: List<Bounty>,
     onRequestLocation: () -> Unit,
+    onEnableDeviceLocation: () -> Unit,
     onUpdateManualArea: (String) -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectCategory: (ServiceCategory?) -> Unit,
@@ -161,10 +164,10 @@ fun ExploreScreen(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(20.dp))
                                     .bounceClick(scaleDown = 0.98f) {
-                                        if (locationState.hasGpsFix || locationState.areaName.isNotBlank()) {
-                                            showAreaDialog = true
-                                        } else {
-                                            onRequestLocation()
+                                        when {
+                                            locationState.isDeviceLocationOff -> onEnableDeviceLocation()
+                                            locationState.hasGpsFix || locationState.areaName.isNotBlank() -> showAreaDialog = true
+                                            else -> onRequestLocation()
                                         }
                                     }
                                     .testTag("location_chip_button")
@@ -179,6 +182,13 @@ fun ExploreScreen(
                                             strokeWidth = 2.dp,
                                             color = CyanAuroraGlow
                                         )
+                                    } else if (locationState.isDeviceLocationOff) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocationOff,
+                                            contentDescription = "Device location is off",
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
                                     } else if (locationState.hasGpsFix) {
                                         PulsingLiveDot(color = DarkTrustHighGreen, dotSize = 7.dp)
                                     } else {
@@ -192,10 +202,11 @@ fun ExploreScreen(
                                     Spacer(Modifier.width(8.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (locationState.hasGpsFix) {
-                                                "LIVE LOCATION • ${locationState.sourceLabel.ifBlank { "GPS" }.uppercase()}"
-                                            } else {
-                                                "CURRENT LOCATION (TAP TO DETECT)"
+                                            text = when {
+                                                locationState.isDeviceLocationOff -> "PHONE LOCATION IS OFF"
+                                                locationState.hasGpsFix ->
+                                                    "LIVE LOCATION • ${locationState.sourceLabel.ifBlank { "GPS" }.uppercase()}"
+                                                else -> "CURRENT LOCATION (TAP TO DETECT)"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White.copy(alpha = 0.78f),
@@ -205,6 +216,7 @@ fun ExploreScreen(
                                         Text(
                                             text = when {
                                                 locationState.isLocating -> "Detecting GPS location..."
+                                                locationState.isDeviceLocationOff -> "Turn on phone location (GPS)"
                                                 locationState.areaName.isNotBlank() -> locationState.areaName
                                                 else -> "Tap to allow GPS or set area"
                                             },
@@ -215,6 +227,8 @@ fun ExploreScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         val detailLine = when {
+                                            locationState.isDeviceLocationOff ->
+                                                "Permission allowed • Tap to enable GPS"
                                             locationState.fullAddress.isNotBlank() &&
                                                 locationState.fullAddress != locationState.areaName ->
                                                 locationState.fullAddress
@@ -399,6 +413,69 @@ fun ExploreScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Device Location Off Banner (when app permission is granted, but phone GPS switch is off)
+            if (locationState.permissionGranted && locationState.isDeviceLocationOff) {
+                item(key = "device_location_off_banner") {
+                    val statusColors = NearBidThemeTokens.statusColors
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = statusColors.warningContainer,
+                        border = BorderStroke(1.dp, statusColors.warning.copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 14.dp)
+                            .testTag("device_location_off_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.LocationOff,
+                                contentDescription = "Phone location is turned off",
+                                tint = statusColors.onWarningContainer,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Phone Location is Turned Off",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = statusColors.onWarningContainer
+                                )
+                                Text(
+                                    text = "Location permission is allowed, but GPS is off on your device. Turn it on to see nearby tasks.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = statusColors.onWarningContainer.copy(alpha = 0.88f)
+                                )
+                            }
+                            Button(
+                                onClick = onEnableDeviceLocation,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = statusColors.warning,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier.testTag("turn_on_device_location_button")
+                            ) {
+                                Text(
+                                    text = "Turn On",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
